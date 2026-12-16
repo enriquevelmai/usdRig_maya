@@ -1623,6 +1623,7 @@ public:
             auto values2=values;
             for(size_t v=0;v<blend.size();++v) if(blend[v]==0) std::fill_n(values2.begin()+v*slots,slots,0.0f);
             auto layer=stage->DefinePrim(chain.GetScopePath().AppendChild(TfToken("skinBlend")),TfToken("RigExecLayeredSkinMover"));
+            layer.ApplyAPI(TfToken("RigExecMoverAPI"));
             layer.CreateRelationship(TfToken("rigExec:moves")).SetTargets({geometry[target].AppendProperty(TfToken("points"))});
             auto palette=layer.CreateRelationship(TfToken("rigExec:influences"));
             palette.SetTargets(providers); palette.SetMetadata(TfToken("rigExecReadPhase"),TfToken("final"));

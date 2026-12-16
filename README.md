@@ -15,7 +15,7 @@
 > `pip install -r docs/requirements.txt`, then `mkdocs serve`.
 
 A native, read-only OpenUSD `SdfFileFormat` plugin for Maya ASCII (`.ma`).
-It depends on this repository's `rigExecAuthoring` authoring library and schema,
+It depends on usdRig's `rigExecAuthoring` library and schema,
 and produces a `RigExecRoot` plus native USD geometry and materials.
 It does not require Maya, execute MEL/Python, or load Maya node plugins.
 
@@ -58,7 +58,8 @@ built. In a custom host, put these directories on `PXR_PLUGINPATH_NAME`
   prefix)
 * `<sidecar>/build/usd/rigExecOpPlugins` (or `lib/usd/rigExecOpPlugins` under
   an install prefix), which holds the FFD mover's op plugin; without it
-  imported lattices are skipped with a compile notice
+  imported lattices are skipped with a compile notice. usdRig's launchers do
+  not register it yet, so add it there too
 * the RigExec schema resources beside it
   (`lib/usd/rigExecSchema/resources` under the RigExec install the sidecar
   was built against)
