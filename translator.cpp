@@ -1466,7 +1466,16 @@ public:
                 c.SetTranslationOffsets(offsetsT); c.SetRotationOffsets(offsetsR); handle=c;
             } else if(n.type=="pointConstraint") {
                 auto c=chain.AddPositionConstraint("constraint"); c.SetAffectTranslation(t[0],t[1],t[2]);
-                c.SetTranslationOffset(offset[0],offset[1],offset[2]); handle=c;
+                if(parent[target]<0) c.SetTranslationOffset(offset[0],offset[1],offset[2]);
+                else if(offset!=GfVec3d(0)) {
+                    // Maya's offset is a translate value, along the axes of the
+                    // target's parent; the engine's is along the world's. Move
+                    // the sources by it, as the parent turns and scales it.
+                    const auto above=FrameOf(dag[parent[target]]);
+                    const auto moved=native.Difference(native.Position(native.Product({Times(Translation(offset)),above})),native.Position(native.Product({above})));
+                    for(auto &path:paths) path=native.Provider(native.Product({Times(native.Position(native.Product({FrameOf(path)}))),Times(moved)}));
+                }
+                handle=c;
             } else if(n.type=="orientConstraint") {
                 offset*=scene.angularUnit=="rad" ? 180.0/3.14159265358979323846 : 1;
                 // Maya's orient offset is a rotation composition, not an
@@ -1556,11 +1565,13 @@ public:
             if(vr.second>=points.size()) throw std::runtime_error("skin vertex index out of range");
             const auto suffix=a.name.substr(a.name.find(']')+1);
             if(suffix==".w" || suffix==".weights") {
-                // Compact rows: influenceCount (logicalIndex weight)*.
+                // Compact rows: influenceCount (logicalIndex weight)*. Maya may
+                // split one row between two setAttr, the second naming the same
+                // vertex again, so a row adds to what is already there.
                 size_t k=0;
                 auto take=[&]() -> const std::string & { if(k>=a.values.size()) throw std::runtime_error("truncated compact skin weights"); return a.values[k++]; };
                 for(size_t v=vr.first;v<=vr.second;++v) {
-                    size_t n=Count(take()); weights[v].clear();
+                    size_t n=Count(take());
                     for(size_t j=0;j<n;++j) {
                         int logical=Integer(take()); double w=weight(take());
                         if(!remap.count(logical)) { if(w!=0) throw std::runtime_error("weight references missing influence"); continue; }

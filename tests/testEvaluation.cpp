@@ -151,6 +151,54 @@ int main(int argc,char **argv) {
             std::cout<<"Maya aim constraints apply their offset before aiming\n";
         }
         {
+            // A point offset is a translate value: it turns and scales with
+            // the parent of the constrained node.
+            const std::string text=R"(//Maya ASCII 2026 scene
+                requires maya "2026";
+                currentUnit -l centimeter -a degree -t film;
+                createNode transform -n "goal";
+                    setAttr ".t" -type "double3" 4 0 0;
+                createNode transform -n "above";
+                    setAttr ".t" -type "double3" 1 2 3;
+                    setAttr ".r" -type "double3" 0 0 90;
+                createNode transform -n "held" -p "above";
+                createNode pointConstraint -n "point" -p "held";
+                    setAttr ".o" -type "double3" 1 0 0;
+                connectAttr "goal.t" "point.tg[0].tt";
+                connectAttr "goal.pm" "point.tg[0].tpm";
+                connectAttr "point.ctx" "held.tx";
+                connectAttr "point.cty" "held.ty";
+                connectAttr "point.ctz" "held.tz";
+            )";
+            auto layer=SdfLayer::CreateAnonymous("pointOffset.ma");CHECK(layer->ImportFromString(text));
+            auto live=UsdStage::Open(layer);live->SetEditTarget(live->GetSessionLayer());
+            rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
+            const SdfPath held("/Rig/Dag/nabove/nheld");
+            auto origin=[&]() {auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);return pose.controlFrames.at(held).Origin();};
+            CHECK((origin()-GfVec3d(4,1,0)).GetLength()<1e-6);
+            auto above=live->GetPrimAtPath(SdfPath("/Rig/Dag/nabove"));
+            CHECK(above.GetAttribute(TfToken("avars:rz")).Set(90.0));CHECK((origin()-GfVec3d(3,0,0)).GetLength()<1e-6);
+            CHECK(above.GetAttribute(TfToken("avars:sx")).Set(2.0));CHECK((origin()-GfVec3d(2,0,0)).GetLength()<1e-6);
+            std::cout<<"Maya point constraint offsets follow the parent of the constrained node\n";
+        }
+        {
+            // Maya ends a setAttr in the middle of a vertex's weights on long
+            // skins and goes on with the same vertex in the next one.
+            std::ifstream input(std::string(argv[3])+"/rig.ma");std::stringstream text;text<<input.rdbuf();auto source=text.str();
+            const std::string whole="setAttr \".wl[2].w[3]\" 1;\n    setAttr \".wl[3].w[0:3]\" 0.25 0 0 0.75;",
+                split="setAttr \".wl[2:3].w\" 1 3 1 1 0 0.25;\n    setAttr \".wl[3].w\" 1 3 0.75;";
+            auto at=source.find(whole);CHECK(at!=std::string::npos);source.replace(at,whole.size(),split);
+            auto layer=SdfLayer::CreateAnonymous("splitWeights.ma");CHECK(layer->ImportFromString(source));
+            auto live=UsdStage::Open(layer);CHECK(live);
+            UsdPrim skins[2];int found=0;
+            for(const auto &from:{stage,live})for(const auto &prim:from->Traverse())if(prim.GetTypeName()=="RigExecSkinMover"){CHECK(found<2);skins[found++]=prim;}
+            CHECK(found==2);
+            for(const char *name:{"rigExec:jointIndices","rigExec:jointWeights"}) {
+                VtValue a,b;CHECK(skins[0].GetAttribute(TfToken(name)).Get(&a));CHECK(skins[1].GetAttribute(TfToken(name)).Get(&b));CHECK(a==b);
+            }
+            std::cout<<"Maya skin weights split between two setAttr stay whole\n";
+        }
+        {
             auto live=UsdStage::Open(std::string(argv[3])+"/segmentScale.ma");CHECK(live);live->SetEditTarget(live->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             const SdfPath tip("/Rig/Dag/nroot/nchild/ntip");
