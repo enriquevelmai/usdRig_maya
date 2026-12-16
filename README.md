@@ -110,7 +110,7 @@ builds; it does not include or duplicate the rig engine's sources.
 | First UV set | Indexed, face-varying `primvars:st` |
 | Cached 3D NURBS controller shapes | Native `RigExecControl` custom guides (`guide:shape = custom`, local `guide:points` and `guide:curveVertexCounts`); original CVs/knots/weights retained in `maya:controlShapes` custom data |
 | Curves consumed as rig data | Linear/cubic `UsdGeomBasisCurves`; deformed, rational, periodic and high-degree curves retain native NURBS CVs/knots |
-| Open NURBS ribbon surfaces and uvPin | `UsdGeomNurbsPatch`, native linear skinning, rational surface position/tangent evaluation in `RigExecNurbsSurfacePin` |
+| Open NURBS ribbon surfaces and uvPin | `UsdGeomNurbsPatch`, native linear skinning, rational surface position and tangents as weighted sums of the influence frames (`RigExecConstraintFrame`) |
 | Linear lofts from two-CV rails | Live rail transforms drive ribbon pins, with uniform or chord-length U parameters; intervening rebuildSurface fits are approximated by the input loft and diagnosed |
 | Rotate-plane / single-chain IK | Native `RigExecSingleChainIkConstraint`, pole targets, virtual terminal joints and preserved bone orientation |
 | Skin cluster | `RigExecSkinMover`, sparse Maya influence indices remapped to a dense palette, weights, normalization, envelope, linear or DQ skinning |
@@ -124,11 +124,11 @@ builds; it does not include or duplicate the rig engine's sources.
 | Unsubdivided three-sided polyDisc | Native triangle points, topology and UVs, including skinned attachment carriers |
 | `bindPreMatrix` and `geomMatrix` | Native affine skin matrices, including live inverse binds connected to moving attachment frames |
 | Serial skin history | All supported skin/filter operations apply to the same live geometry in source order; intermediate cached points do not replace the input |
-| Rotate pivots and local matrix/inverse-matrix inputs | Pivot-centered rig frames with compensating child/guide coordinates; native `RigExecMayaMatrixSpace` preserves affine placement |
+| Rotate pivots and local matrix/inverse-matrix inputs | Pivot-centered rig frames with compensating child/guide coordinates; `RigExecArmatureParent` products keep affine placement |
 | Unconnected composeMatrix inputs | Constant TRS/shear matrices feeding offsetParentMatrix |
-| `blendColors`, multiply/divide, reverse, linear add/multiply, unit conversion | Native scalar expressions for connected transform channels and numeric custom attributes; unsupported inputs remain diagnosed |
+| `blendColors`, multiply/divide, reverse, linear add/multiply, unit conversion | `RigExecFloatMathMover` chains on number properties for connected transform channels and numeric custom attributes; constant factors and offsets are folded; unsupported inputs remain diagnosed |
 | `floatMath` add/subtract/multiply/divide, `plusMinusAverage` | Float-precision computations with sparse 1D/2D/3D input arrays; live connections retained and constant computations folded |
-| `condition`, remapValue constant/linear/smooth ramps | Native scalar comparisons and ramp expressions; connected deformer envelopes use a float expression and dynamic weight object |
+| `condition`, remapValue constant/linear/smooth ramps | Native scalar comparisons and ramp expressions; connected deformer envelopes drive a dynamic weight object |
 | `pointOnCurveInfo.position`, non-fraction open-curve `motionPath.allCoordinates`, `distanceBetween` | Native evaluated curve positions and distances between DAG world matrices; linear-skinned CVs and rotate pivots are respected |
 | Locator world positions, pairBlend translation | Native evaluated positions, including constraint-fed translation blends |
 | Lambert, Blinn, Phong, standardSurface, aiStandardSurface | Approximate `UsdPreviewSurface` material: base color, opacity, roughness, metallic |
@@ -166,10 +166,17 @@ the read rather than silently binding to the wrong node.
 
 Known limits:
 
-* The engine evaluates its own frame expressions only. The expression nodes this
-  plugin defines (`RigExecMaya*`, `RigExecNurbsSurfacePin`, `RigExecMeshPin`) are
-  authored but stay at their default, so imported skins keep their bind pose, and
-  `testUsdMayaRigEvaluation` fails. FFD lattices are diagnosed, not evaluated.
+* Utility arithmetic runs in single precision, like the engine's frames. Powers
+  other than constant whole exponents from one to eight are diagnosed.
+* A number measured on evaluated frames (a distance, a curve or locator position, a
+  constrained translation) is carried as a translation matrix, since no engine node
+  reads a matrix component into a number property. It drives translate and scale
+  channels through any of the listed arithmetic. Driving a rotate channel, a
+  deformer envelope or a blend weight with one is diagnosed, not evaluated, and so
+  is driving any channel of a node that a surface pin or follicle already places.
+  Comparisons of such numbers use a ramp 1e-9 wide.
+* FFD lattices are diagnosed, not evaluated: their mover has not been brought to
+  the engine's op plugins yet.
 * No animation curves, expressions, arbitrary utility-node evaluation, spline IK,
   arbitrary blendshape/lattice or connected tweak deformation, arbitrary construction-history evaluation,
   custom Maya nodes, reference edits, DAG instancing, or Maya binary files.
@@ -258,10 +265,23 @@ world translation, the foot IK endpoint, material bindings, and resetting the
 pose. No Maya runtime or source scene is used. Open the exported USD with
 `tests/inspectCharacter.py` to inspect it in usdview.
 
-Native expression schemas declare the frames they read through the
-`rigExec:poseInputs` relationship. The evaluator includes those providers in
-the pose dependency closure and refreshes connected spaces after constraints.
-Surface pins declare both the skin influences and their parent frame here.
+The plugin registers no computation of its own: the engine evaluates only its own
+frame expressions and movers, so the translator writes Maya's arithmetic with those,
+under `/Rig/Mechanisms`, with helper frames under `/Rig/BindFrames` (`nativeNodes.cpp`).
+
+| Maya arithmetic | Engine nodes |
+| --- | --- |
+| Skin influence, shape follow, cluster, lattice base: `inverseBind * source`, or `inverse(bindSource) * source` | One `RigExecSkinInfluence` |
+| Channel stack, connected matrix or inverse matrix, relative cluster, blend-target origin | `RigExecArmatureParent` products read left to right; their channel inputs connect to the avars |
+| Segment scale compensation and scale-free constraint sources | `RigExecMappedFrame` as a matrix inverse |
+| Joint scale of zero (Maya's 1e-12), surface and mesh pins, curve points | `RigExecConstraintFrame` `ARMATURE_BLEND` as a weighted sum of frames |
+| Pin axes from a tangent and a second surface direction | `RigExecConstraintFrame` `STRETCH_TO`, then `COPY_ROTATION` |
+| Utility numbers | `RigExecFloatMathMover` chains, read at the `final` phase |
+| Numbers measured on frames | Translation matrices: products add and multiply them, `DAMPED_TRACK` measures a length, `TRANSFORM_LOCATION` clamps |
+
+Every expression lists the frames it reads in `rigExec:poseInputs`. The evaluator
+includes those providers in the pose dependency closure and refreshes connected
+spaces after constraints.
 IK uses `rigExec:orientationMode = "preserve"`; existing rigs retain the
 default `aimX` behavior.
 
@@ -282,6 +302,5 @@ to `pickerimages`, and authors `ui:backgroundImage` assets so USDZ includes them
 Both usdview and the iPad Rig app display these images behind the buttons.
 Imported stages with picker pages open the Control Picker automatically.
 The iPad app consumes converted USD; it does not parse Maya ASCII. Its native
-build includes this sidecar's native pin, matrix, skin, channel and FFD callbacks
-when the sidecar is present. Run `tests/testPickerConversion.py` in the RigExec
+build evaluates the same engine nodes. Run `tests/testPickerConversion.py` in the RigExec
 Python environment to check XML alpha and panel-coordinate conversion.

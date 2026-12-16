@@ -13,11 +13,6 @@ endif()
 add_library(usdMayaRig SHARED fileFormat.cpp parser.cpp translator.cpp nativeNodes.cpp)
 target_compile_features(usdMayaRig PRIVATE cxx_std_17)
 target_link_libraries(usdMayaRig PRIVATE ${_maya_rigging} usdGeom usdShade usdSkel ar plug)
-if(TARGET rigExec)
-    target_link_libraries(usdMayaRig PRIVATE rigExec exec vdf)
-else()
-    target_link_libraries(usdMayaRig PRIVATE rigExec::rigExec exec vdf)
-endif()
 set_target_properties(usdMayaRig PROPERTIES WINDOWS_EXPORT_ALL_SYMBOLS ON)
 if (MSVC)
     target_compile_definitions(usdMayaRig PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -25,20 +20,9 @@ if (MSVC)
 endif()
 set(_maya_resources "${CMAKE_CURRENT_BINARY_DIR}/usd/usdMayaRig/resources")
 file(GENERATE OUTPUT "${_maya_resources}/plugInfo.json" CONTENT
-"{\"Plugins\":[{\"Type\":\"library\",\"Name\":\"usdMayaRig\",\"Root\":\"..\",\"LibraryPath\":\"$<TARGET_FILE:usdMayaRig>\",\"ResourcePath\":\"resources\",\"Info\":{\"Exec\":{\"Schemas\":{\"RigExecMayaScalar\":{},\"RigExecMayaTranslation\":{},\"RigExecMayaCurvePoint\":{},\"RigExecNurbsSurfacePin\":{},\"RigExecMeshPin\":{},\"RigExecMayaMatrixSpace\":{},\"RigExecMayaSkinInfluence\":{}}},\"Types\":{\"RigExecMayaCurvePoint\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaCurvePoint\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaTranslation\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaTranslation\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaScalar\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaScalar\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaSkinInfluence\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaSkinInfluence\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaMatrixSpace\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaMatrixSpace\",\"schemaKind\":\"concreteTyped\"},\"RigExecMeshPin\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMeshPin\",\"schemaKind\":\"concreteTyped\"},\"RigExecNurbsSurfacePin\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecNurbsSurfacePin\",\"schemaKind\":\"concreteTyped\"},\"UsdMayaRigFileFormat\":{\"bases\":[\"SdfFileFormat\"],\"displayName\":\"Maya ASCII Rig\",\"extensions\":[\"ma\"],\"formatId\":\"mayaRig\",\"primary\":true,\"target\":\"usd\",\"supportsReading\":true,\"supportsWriting\":false,\"supportsEditing\":false}}}}]}")
+"{\"Plugins\":[{\"Type\":\"library\",\"Name\":\"usdMayaRig\",\"Root\":\"..\",\"LibraryPath\":\"$<TARGET_FILE:usdMayaRig>\",\"ResourcePath\":\"resources\",\"Info\":{\"Types\":{\"UsdMayaRigFileFormat\":{\"bases\":[\"SdfFileFormat\"],\"displayName\":\"Maya ASCII Rig\",\"extensions\":[\"ma\"],\"formatId\":\"mayaRig\",\"primary\":true,\"target\":\"usd\",\"supportsReading\":true,\"supportsWriting\":false,\"supportsEditing\":false}}}}]}")
 file(GENERATE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/install/plugInfo.json" CONTENT
-"{\"Plugins\":[{\"Type\":\"library\",\"Name\":\"usdMayaRig\",\"Root\":\"..\",\"LibraryPath\":\"../../$<TARGET_FILE_NAME:usdMayaRig>\",\"ResourcePath\":\"resources\",\"Info\":{\"Exec\":{\"Schemas\":{\"RigExecMayaScalar\":{},\"RigExecMayaTranslation\":{},\"RigExecMayaCurvePoint\":{},\"RigExecNurbsSurfacePin\":{},\"RigExecMeshPin\":{},\"RigExecMayaMatrixSpace\":{},\"RigExecMayaSkinInfluence\":{}}},\"Types\":{\"RigExecMayaCurvePoint\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaCurvePoint\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaTranslation\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaTranslation\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaScalar\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaScalar\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaSkinInfluence\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaSkinInfluence\",\"schemaKind\":\"concreteTyped\"},\"RigExecMayaMatrixSpace\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMayaMatrixSpace\",\"schemaKind\":\"concreteTyped\"},\"RigExecMeshPin\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecMeshPin\",\"schemaKind\":\"concreteTyped\"},\"RigExecNurbsSurfacePin\":{\"bases\":[\"UsdTyped\"],\"schemaIdentifier\":\"RigExecNurbsSurfacePin\",\"schemaKind\":\"concreteTyped\"},\"UsdMayaRigFileFormat\":{\"bases\":[\"SdfFileFormat\"],\"displayName\":\"Maya ASCII Rig\",\"extensions\":[\"ma\"],\"formatId\":\"mayaRig\",\"primary\":true,\"target\":\"usd\",\"supportsReading\":true,\"supportsWriting\":false,\"supportsEditing\":false}}}}]}")
-file(GENERATE OUTPUT "${_maya_resources}/generatedSchema.usda" CONTENT
-"#usda 1.0
-class RigExecMayaScalar \"RigExecMayaScalar\" {}
-class RigExecMayaTranslation \"RigExecMayaTranslation\" {}
-class RigExecMayaCurvePoint \"RigExecMayaCurvePoint\" {}
-class RigExecNurbsSurfacePin \"RigExecNurbsSurfacePin\" {}
-class RigExecMeshPin \"RigExecMeshPin\" {}
-class RigExecMayaMatrixSpace \"RigExecMayaMatrixSpace\" {}
-class RigExecMayaSkinInfluence \"RigExecMayaSkinInfluence\" {}
-")
-install(FILES "${_maya_resources}/generatedSchema.usda" DESTINATION lib/usd/usdMayaRig/resources)
+"{\"Plugins\":[{\"Type\":\"library\",\"Name\":\"usdMayaRig\",\"Root\":\"..\",\"LibraryPath\":\"../../$<TARGET_FILE_NAME:usdMayaRig>\",\"ResourcePath\":\"resources\",\"Info\":{\"Types\":{\"UsdMayaRigFileFormat\":{\"bases\":[\"SdfFileFormat\"],\"displayName\":\"Maya ASCII Rig\",\"extensions\":[\"ma\"],\"formatId\":\"mayaRig\",\"primary\":true,\"target\":\"usd\",\"supportsReading\":true,\"supportsWriting\":false,\"supportsEditing\":false}}}}]}")
 install(TARGETS usdMayaRig LIBRARY DESTINATION lib RUNTIME DESTINATION lib
     ARCHIVE DESTINATION lib)
 install(FILES "${CMAKE_CURRENT_BINARY_DIR}/install/plugInfo.json"
