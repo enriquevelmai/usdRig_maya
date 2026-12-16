@@ -1441,6 +1441,12 @@ public:
                 auto aim=Vector(n,"a","aimVector",GfVec3d(1,0,0));
                 auto up=Vector(n,"u","upVector",GfVec3d(0,1,0));
                 auto worldUp=Vector(n,"wu","worldUpVector",GfVec3d(0,1,0));
+                // Maya turns by the offset before aiming, while the engine adds
+                // its offset to the aimed Euler angles. Turning the two local
+                // vectors back by the offset aims the same frame.
+                offset*=scene.angularUnit=="rad" ? 180.0/3.14159265358979323846 : 1;
+                const auto unturned=Rotation(offset,0).GetTranspose();
+                aim=unturned.TransformDir(aim);up=unturned.TransformDir(up);
                 c.SetAimVector(aim[0],aim[1],aim[2]);c.SetUpVector(up[0],up[1],up[2]);
                 c.SetWorldUpVector(worldUp[0],worldUp[1],worldUp[2]);
                 static const char *types[]={"sceneUp","objectUp","objectRotationUp","vector","none"};
@@ -1450,8 +1456,7 @@ public:
                 for(auto &l:links) if(l.dst==int(i) && l.src>=0 && !dag[l.src].IsEmpty() && (l.in=="wum" || l.in=="worldUpMatrix")) {
                     c.SetWorldUpObject(dag[l.src]);l.used=true;
                 }
-                offset*=scene.angularUnit=="rad" ? 180.0/3.14159265358979323846 : 1;
-                c.SetRotationOffset(offset[0],offset[1],offset[2]);handle=c;
+                handle=c;
             } else if(n.type=="parentConstraint") {
                 auto c=chain.AddParentConstraint("constraint");
                 c.SetAffectTranslation(t[0],t[1],t[2]); c.SetAffectRotation(r[0],r[1],r[2]); c.SetAffectScale(s[0],s[1],s[2]);

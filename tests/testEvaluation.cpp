@@ -122,6 +122,35 @@ int main(int argc,char **argv) {
             std::cout<<"Maya mirrored parent constraints preserve local rotation independently of source scale\n";
         }
         {
+            // Maya turns by the offset and then aims. At a quarter turn about
+            // Y, adding it to the aimed Euler angles gives another frame.
+            const std::string text=R"(//Maya ASCII 2026 scene
+                requires maya "2026";
+                currentUnit -l centimeter -a degree -t film;
+                createNode transform -n "aimed";
+                createNode transform -n "goal";
+                    setAttr ".t" -type "double3" 0 0 -5;
+                createNode aimConstraint -n "aim" -p "aimed";
+                    setAttr ".o" -type "double3" 10 -90 0;
+                connectAttr "goal.t" "aim.tg[0].tt";
+                connectAttr "goal.pm" "aim.tg[0].tpm";
+                connectAttr "aim.crx" "aimed.rx";
+                connectAttr "aim.cry" "aimed.ry";
+                connectAttr "aim.crz" "aimed.rz";
+            )";
+            auto layer=SdfLayer::CreateAnonymous("aimOffset.ma");CHECK(layer->ImportFromString(text));
+            auto live=UsdStage::Open(layer);live->SetEditTarget(live->GetSessionLayer());
+            rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
+            const SdfPath aimed("/Rig/Dag/naimed");const double c=.984807753012208,s=.17364817766693033;
+            auto frame=pose.controlFrames.at(aimed);
+            CHECK((frame.X()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-6);CHECK((frame.Y()-frame.Origin()-GfVec3d(0,c,s)).GetLength()<1e-6);
+            auto goal=live->GetPrimAtPath(SdfPath("/Rig/Dag/ngoal"));goal.GetAttribute(TfToken("avars:tx")).Set(-5.0);goal.GetAttribute(TfToken("avars:tz")).Set(5.0);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);frame=pose.controlFrames.at(aimed);
+            CHECK((frame.X()-frame.Origin()-GfVec3d(0,0,-1)).GetLength()<1e-6);CHECK((frame.Y()-frame.Origin()-GfVec3d(s,c,0)).GetLength()<1e-6);
+            std::cout<<"Maya aim constraints apply their offset before aiming\n";
+        }
+        {
             auto live=UsdStage::Open(std::string(argv[3])+"/segmentScale.ma");CHECK(live);live->SetEditTarget(live->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             const SdfPath tip("/Rig/Dag/nroot/nchild/ntip");
