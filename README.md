@@ -15,7 +15,7 @@
 > `pip install -r docs/requirements.txt`, then `mkdocs serve`.
 
 A native, read-only OpenUSD `SdfFileFormat` plugin for Maya ASCII (`.ma`).
-It depends on this repository's `rigExecRigging` authoring library and schema,
+It depends on this repository's `rigExecAuthoring` authoring library and schema,
 and produces a `RigExecRoot` plus native USD geometry and materials.
 It does not require Maya, execute MEL/Python, or load Maya node plugins.
 
@@ -93,7 +93,7 @@ cmake --install build-maya --prefix /path/to/maya-plugin
 
 The library installs in `lib`; registration installs in
 `lib/usd/usdMayaRig/resources`. Register that resources directory alongside
-RigExec's schema. The plugin links to `rigExec::rigExecRigging` in standalone
+RigExec's schema. The plugin links to `rigExec::rigExecAuthoring` in standalone
 builds; it does not include or duplicate the rig engine's sources.
 
 ## Translation contract
@@ -166,6 +166,10 @@ the read rather than silently binding to the wrong node.
 
 Known limits:
 
+* The engine evaluates its own frame expressions only. The expression nodes this
+  plugin defines (`RigExecMaya*`, `RigExecNurbsSurfacePin`, `RigExecMeshPin`) are
+  authored but stay at their default, so imported skins keep their bind pose, and
+  `testUsdMayaRigEvaluation` fails. FFD lattices are diagnosed, not evaluated.
 * No animation curves, expressions, arbitrary utility-node evaluation, spline IK,
   arbitrary blendshape/lattice or connected tweak deformation, arbitrary construction-history evaluation,
   custom Maya nodes, reference edits, DAG instancing, or Maya binary files.

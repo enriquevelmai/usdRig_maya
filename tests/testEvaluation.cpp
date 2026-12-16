@@ -1,4 +1,5 @@
-#include "rigExec/rigEvaluator.h"
+#include "rigExec/api/poseFrameReader.h"
+#include "rigExec/api/rigEvaluator.h"
 #include "pxr/base/plug/registry.h"
 #include "pxr/usd/usd/primRange.h"
 #include <cmath>
@@ -7,6 +8,23 @@
 #include <sstream>
 #include <stdexcept>
 PXR_NAMESPACE_USING_DIRECTIVE
+// The engine serves evaluated frames through a reader, by domain and path.
+template<rigExec::RigExecFrameDomain D> struct Frames {
+    std::shared_ptr<const rigExec::RigExecFrameReader> reader;
+    rigExec::RigExecPointFrame at(const SdfPath &path) const {
+        size_t index=0;if(!reader->FindIndex(D,path,&index))throw std::out_of_range("no evaluated frame: "+path.GetString());
+        return reader->GetPointFrame(D,index);
+    }
+};
+struct Pose {
+    std::shared_ptr<const rigExec::RigExecRigPose> held;bool valid;std::vector<std::string> diagnostics;
+    rigExec::RigExecFrameEntries<VtValue> movedProperties;
+    Frames<rigExec::RigExecFrameDomain::ControlFrame> controlFrames;Frames<rigExec::RigExecFrameDomain::JointFrameFinal> jointFramesFinal;
+};
+Pose Read(rigExec::RigExecRigPose &&pose) {
+    auto held=std::make_shared<const rigExec::RigExecRigPose>(std::move(pose));auto reader=std::make_shared<rigExec::RigExecPoseFrameReader>(held);
+    return {held,held->valid,held->diagnostics,held->movedProperties,{reader},{reader}};
+}
 #define CHECK(x) do { if(!(x)) throw std::runtime_error("check failed: " #x); } while(false)
 int main(int argc,char **argv) {
     try {
@@ -17,7 +35,7 @@ int main(int argc,char **argv) {
         rigExec::RigExecRigEvaluator evaluator(stage,SdfPath("/Rig"));
         std::vector<std::string> errors; bool compiled=evaluator.Compile(&errors);
         for(const auto &e:errors) std::cerr<<e<<'\n'; CHECK(compiled); CHECK(errors.empty());
-        auto pose=evaluator.Evaluate(UsdTimeCode::Default());
+        auto pose=Read(evaluator.Evaluate(UsdTimeCode::Default()));
         for(const auto &e:pose.diagnostics) std::cerr<<e<<'\n'; CHECK(pose.valid);
         SdfPath points("/Rig/Geometry/n_7ccharacter_7cbody_7cbodyShape.points");
         CHECK(pose.movedProperties.count(points));
@@ -28,7 +46,7 @@ int main(int argc,char **argv) {
         stage->GetSessionLayer()->GetSubLayerPaths().push_back(overlay->GetIdentifier());
         stage->SetEditTarget(overlay);
         CHECK(stage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(2.0));
-        pose=evaluator.Evaluate(UsdTimeCode::Default());
+        pose=Read(evaluator.Evaluate(UsdTimeCode::Default()));
         for(const auto &e:pose.diagnostics) std::cerr<<e<<'\n'; CHECK(pose.valid);
         auto moved=pose.movedProperties.at(points).Get<VtVec3fArray>();
         CHECK((moved[0]-GfVec3f(0,0,0)).GetLength()<1e-5);
@@ -36,13 +54,13 @@ int main(int argc,char **argv) {
         CHECK((moved[3]-GfVec3f(1.5,2,0)).GetLength()<1e-5);
         CHECK(stage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(0.0));
         CHECK(stage->GetPrimAtPath(SdfPath("/Rig/Dag/nmaster")).GetAttribute(TfToken("avars:tx")).Set(3.0));
-        pose=evaluator.Evaluate(UsdTimeCode::Default()); CHECK(pose.valid);
+        pose=Read(evaluator.Evaluate(UsdTimeCode::Default())); CHECK(pose.valid);
         moved=pose.movedProperties.at(points).Get<VtVec3fArray>();
         CHECK((moved[0]-GfVec3f(3,0,0)).GetLength()<1e-5);
         CHECK((moved[2]-GfVec3f(4,2,0)).GetLength()<1e-5);
         CHECK(stage->GetPrimAtPath(SdfPath("/Rig/Dag/nmaster")).GetAttribute(TfToken("avars:tx")).Set(0.0));
         CHECK(stage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/nroot")).GetAttribute(TfToken("avars:sx")).Set(2.0));
-        pose=evaluator.Evaluate(UsdTimeCode::Default()); CHECK(pose.valid);
+        pose=Read(evaluator.Evaluate(UsdTimeCode::Default())); CHECK(pose.valid);
         moved=pose.movedProperties.at(points).Get<VtVec3fArray>();
         CHECK((moved[1]-GfVec3f(2,0,0)).GetLength()<1e-5);
         std::cout<<"Control -> constraint -> bind proxy -> skin evaluation passed\n";
@@ -51,7 +69,7 @@ int main(int argc,char **argv) {
             live->SetEditTarget(live->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             const SdfPath output("/Rig/Geometry/n_7cbody_7cbodyShape.points");
-            auto sample=[&]() {auto p=e.Evaluate(UsdTimeCode::Default());CHECK(p.valid);return p.movedProperties.at(output).Get<VtVec3fArray>();};
+            auto sample=[&]() {auto p=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(p.valid);return p.movedProperties.at(output).Get<VtVec3fArray>();};
             auto rest=sample();
             CHECK((rest[0]-GfVec3f(0,.2,0)).GetLength()<1e-5);
             CHECK((rest[2]-GfVec3f(1,2,.5)).GetLength()<1e-5);
@@ -79,7 +97,7 @@ int main(int argc,char **argv) {
             live->SetEditTarget(live->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             const SdfPath output("/Rig/Geometry/n_7cbody_7cbodyShape.points");
-            auto sample=[&]() {auto p=e.Evaluate(UsdTimeCode::Default());CHECK(p.valid);return p.movedProperties.at(output).Get<VtVec3fArray>();};
+            auto sample=[&]() {auto p=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(p.valid);return p.movedProperties.at(output).Get<VtVec3fArray>();};
             const auto rest=sample();CHECK((rest[0]-GfVec3f(0,2,0)).GetLength()<1e-5);CHECK((rest[1]-GfVec3f(2,2,0)).GetLength()<1e-5);
             auto handle=live->GetPrimAtPath(SdfPath("/Rig/Dag/nhandleParent/nhandle"));CHECK(handle.GetAttribute(TfToken("avars:tz")).Set(.4));
             auto changed=sample();CHECK((changed[0]-GfVec3f(0,2,.1)).GetLength()<1e-5);CHECK((changed[1]-GfVec3f(2,2,.3)).GetLength()<1e-5);CHECK((changed[2]-GfVec3f(1,3,1.8)).GetLength()<1e-5);CHECK(changed[3]==rest[3]);
@@ -90,34 +108,34 @@ int main(int argc,char **argv) {
         {
             auto live=UsdStage::Open(std::string(argv[3])+"/mirrorConstraint.ma");CHECK(live);live->SetEditTarget(live->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             const SdfPath target("/Rig/Dag/ntarget"),follower("/Rig/Dag/nfollower");
             auto frame=pose.controlFrames.at(target);CHECK((frame.Origin()-GfVec3d(3,0,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);CHECK((frame.Y()-frame.Origin()-GfVec3d(0,1,0)).GetLength()<1e-8);
             frame=pose.controlFrames.at(follower);const double c=.984807753012208,s=.17364817766693033;
             CHECK((frame.Origin()-GfVec3d(-3,3,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(c,-s,0)).GetLength()<1e-8);CHECK((frame.Y()-frame.Origin()-GfVec3d(-s,-c,0)).GetLength()<1e-8);CHECK((frame.Z()-frame.Origin()-GfVec3d(0,0,-1)).GetLength()<1e-8);
             auto source=live->GetPrimAtPath(SdfPath("/Rig/Dag/nsource1"));CHECK(source.GetAttribute(TfToken("avars:rz")).Set(25.0));
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);frame=pose.controlFrames.at(target);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);frame=pose.controlFrames.at(target);
             CHECK((frame.X()-frame.Origin()-GfVec3d(.9063077870366499,.42261826174069944,0)).GetLength()<1e-8);
-            CHECK(source.GetAttribute(TfToken("avars:sx")).Set(.5));pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);CHECK(pose.controlFrames.at(target)==frame);
+            CHECK(source.GetAttribute(TfToken("avars:sx")).Set(.5));pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);CHECK(pose.controlFrames.at(target)==frame);
             std::cout<<"Maya mirrored parent constraints preserve local rotation independently of source scale\n";
         }
         {
             auto live=UsdStage::Open(std::string(argv[3])+"/segmentScale.ma");CHECK(live);live->SetEditTarget(live->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(live,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             const SdfPath tip("/Rig/Dag/nroot/nchild/ntip");
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);auto frame=pose.jointFramesFinal.at(tip);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);auto frame=pose.jointFramesFinal.at(tip);
             CHECK((frame.Origin()-GfVec3d(7.5,0,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
             auto scale=live->GetPrimAtPath(SdfPath("/Rig/Dag/nroot")).GetAttribute(TfToken("avars:sx"));CHECK(scale.Set(.25));
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);frame=pose.jointFramesFinal.at(tip);CHECK((frame.Origin()-GfVec3d(3,0,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
-            CHECK(scale.Set(0.0));pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);frame=pose.jointFramesFinal.at(tip);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);frame=pose.jointFramesFinal.at(tip);CHECK((frame.Origin()-GfVec3d(3,0,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
+            CHECK(scale.Set(0.0));pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);frame=pose.jointFramesFinal.at(tip);
             CHECK((frame.Origin()-GfVec3d(1.500000000003,0,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
-            CHECK(scale.Set(1.0));pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);CHECK((pose.jointFramesFinal.at(tip).Origin()-GfVec3d(7.5,0,0)).GetLength()<1e-8);
+            CHECK(scale.Set(1.0));pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);CHECK((pose.jointFramesFinal.at(tip).Origin()-GfVec3d(7.5,0,0)).GetLength()<1e-8);
             std::ifstream input(std::string(argv[3])+"/segmentScale.ma");std::stringstream text;text<<input.rdbuf();auto source=text.str();
             auto at=source.find("\".sx\" 2");CHECK(at!=std::string::npos);source.replace(at,std::string("\".sx\" 2").size(),"\".sx\" 0");
             auto layer=SdfLayer::CreateAnonymous("zeroSegmentScale.ma");CHECK(layer->ImportFromString(source));auto zero=UsdStage::Open(layer);zero->SetEditTarget(zero->GetSessionLayer());
-            rigExec::RigExecRigEvaluator z(zero,SdfPath("/Rig"));CHECK(z.Compile(&errors));pose=z.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            rigExec::RigExecRigEvaluator z(zero,SdfPath("/Rig"));CHECK(z.Compile(&errors));pose=Read(z.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.jointFramesFinal.at(tip).Origin()-GfVec3d(1.500000000003,0,0)).GetLength()<1e-8);
-            CHECK(zero->GetPrimAtPath(SdfPath("/Rig/Dag/nroot")).GetAttribute(TfToken("avars:sx")).Set(.5));pose=z.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            CHECK(zero->GetPrimAtPath(SdfPath("/Rig/Dag/nroot")).GetAttribute(TfToken("avars:sx")).Set(.5));pose=Read(z.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.jointFramesFinal.at(tip).Origin()-GfVec3d(3,0,0)).GetLength()<1e-8);
             std::cout<<"Maya joint segment-scale compensation follows live parent scale including zero\n";
         }
@@ -151,10 +169,10 @@ int main(int argc,char **argv) {
             auto movers=native->GetPrimAtPath(SdfPath("/Rig/Movers"));
             auto order=movers.GetChildrenReorder();order.insert(order.begin(),TfToken("pinFollower"));movers.SetChildrenReorder(order);
             rigExec::RigExecRigEvaluator e(native,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto before=e.Evaluate(UsdTimeCode::Default());CHECK(before.valid);
+            auto before=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(before.valid);
             CHECK((before.jointFramesFinal.at(follower.GetPath()).Origin()-GfVec3d(1,0,1)).GetLength()<1e-5);
             native->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(3.0);
-            auto after=e.Evaluate(UsdTimeCode::Default());CHECK(after.valid);
+            auto after=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(after.valid);
             CHECK((after.jointFramesFinal.at(follower.GetPath()).Origin()-GfVec3d(4,0,1)).GetLength()<1e-5);
             std::cout<<"Native NURBS pin reads constrained skin influences live\n";
         }
@@ -186,13 +204,13 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("serialSkin.ma");CHECK(layer->ImportFromString(text));
             auto serial=UsdStage::Open(layer);serial->SetEditTarget(serial->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(serial,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto p=e.Evaluate(UsdTimeCode::Default());CHECK(p.valid);
+            auto p=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(p.valid);
             CHECK((p.movedProperties.at(points).Get<VtVec3fArray>()[2]-GfVec3f(1,2,0)).GetLength()<1e-5);
             serial->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(2.0);
-            p=e.Evaluate(UsdTimeCode::Default());CHECK(p.valid);
+            p=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(p.valid);
             CHECK((p.movedProperties.at(points).Get<VtVec3fArray>()[2]-GfVec3f(3,2,0)).GetLength()<1e-5);
             serial->GetPrimAtPath(SdfPath("/Rig/Dag/ntweakControl")).GetAttribute(TfToken("avars:tx")).Set(3.0);
-            p=e.Evaluate(UsdTimeCode::Default());CHECK(p.valid);
+            p=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(p.valid);
             CHECK((p.movedProperties.at(points).Get<VtVec3fArray>()[2]-GfVec3f(6,2,0)).GetLength()<1e-5);
             CHECK((p.movedProperties.at(points).Get<VtVec3fArray>()[0]-GfVec3f(3,0,0)).GetLength()<1e-5);
             // Facial tweak skins rebase against their moving attachment frame.
@@ -208,14 +226,14 @@ int main(int argc,char **argv) {
             auto dynamicLayer=SdfLayer::CreateAnonymous("liveBind.ma");CHECK(dynamicLayer->ImportFromString(dynamicText));
             auto dynamicStage=UsdStage::Open(dynamicLayer);dynamicStage->SetEditTarget(dynamicStage->GetSessionLayer());
             rigExec::RigExecRigEvaluator dynamic(dynamicStage,SdfPath("/Rig"));CHECK(dynamic.Compile(&errors));
-            auto unchanged=dynamic.Evaluate(UsdTimeCode::Default());CHECK(unchanged.valid);
+            auto unchanged=Read(dynamic.Evaluate(UsdTimeCode::Default()));CHECK(unchanged.valid);
             auto baseline=unchanged.movedProperties.at(points).Get<VtVec3fArray>();
             CHECK((baseline[2]-GfVec3f(1,2,0)).GetLength()<1e-5);
             dynamicStage->GetPrimAtPath(SdfPath("/Rig/Dag/nbindSpace")).GetAttribute(TfToken("avars:tx")).Set(7.0);
-            unchanged=dynamic.Evaluate(UsdTimeCode::Default());CHECK(unchanged.valid);
+            unchanged=Read(dynamic.Evaluate(UsdTimeCode::Default()));CHECK(unchanged.valid);
             CHECK(unchanged.movedProperties.at(points).Get<VtVec3fArray>()==baseline);
             dynamicStage->GetPrimAtPath(SdfPath("/Rig/Dag/ntweakControl")).GetAttribute(TfToken("avars:tx")).Set(3.0);
-            unchanged=dynamic.Evaluate(UsdTimeCode::Default());CHECK(unchanged.valid);
+            unchanged=Read(dynamic.Evaluate(UsdTimeCode::Default()));CHECK(unchanged.valid);
             CHECK((unchanged.movedProperties.at(points).Get<VtVec3fArray>()[2]-GfVec3f(4,2,0)).GetLength()<1e-5);
             std::cout<<"Serial skins preserve live intermediate geometry and ignore cached points\n";
         }
@@ -249,18 +267,18 @@ int main(int argc,char **argv) {
                 CHECK(refs.size()==2);
             }
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath pin("/Rig/Dag/nmeshPinned"),cancel("/Rig/Dag/ncharacter/ncontrol/ncancel");
             CHECK((pose.controlFrames.at(pin).Origin()-GfVec3d(0.5,1,0)).GetLength()<1e-5);
             CHECK(pose.controlFrames.at(cancel).Origin().GetLength()<1e-5);
             SdfPath matrixCancel("/Rig/Dag/nmatrixPivot/nmatrixPivotCancel");
             CHECK((pose.controlFrames.at(matrixCancel).Origin()-GfVec3d(10,0,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(2.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(pin).Origin()-GfVec3d(1.5,1,0)).GetLength()<1e-5);
             CHECK(pose.controlFrames.at(cancel).Origin().GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/nmatrixPivot")).GetAttribute(TfToken("avars:rz")).Set(90.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(matrixCancel).Origin()-GfVec3d(10,0,0)).GetLength()<1e-5);
             std::cout<<"Native mesh UV pin and local inverse-matrix cancellation update live\n";
         }
@@ -278,11 +296,11 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("pivot.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath follower("/Rig/Dag/npivotFollower");
             CHECK((pose.jointFramesFinal.at(follower).Origin()-GfVec3d(10,20,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/npivotDriver")).GetAttribute(TfToken("avars:tx")).Set(3.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.jointFramesFinal.at(follower).Origin()-GfVec3d(13,20,0)).GetLength()<1e-5);
             std::cout<<"Maya constraints follow the rotate pivot rather than the DAG origin\n";
         }
@@ -310,13 +328,13 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("constraintRest.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             const SdfPath target("/Rig/Dag/nrestParent/nrestTarget"),child=target.AppendChild(TfToken("nrestChild"));
             CHECK((pose.controlFrames.at(target).Origin()-GfVec3d(13,3,4)).GetLength()<1e-5);
             CHECK((pose.controlFrames.at(child).Origin()-GfVec3d(13,3,4)).GetLength()<1e-5);
             CHECK((pose.controlFrames.at(target).X()-pose.controlFrames.at(target).Origin()-GfVec3d(0,1,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/nrestDriver")).GetAttribute(TfToken("avars:tx")).Set(20.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(target).Origin()-GfVec3d(13,3,4)).GetLength()<1e-5);
             std::cout<<"Zero-weight Maya constraints preserve explicit rest channels, pivots and descendants\n";
         }
@@ -349,11 +367,11 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("channelBlend.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath follower("/Rig/Dag/nblendFollower");
             CHECK((pose.jointFramesFinal.at(follower).Origin()-GfVec3d(8,16,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/nblendDriver")).GetAttribute(TfToken("avars:tx")).Set(4.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.jointFramesFinal.at(follower).Origin()-GfVec3d(11,16,0)).GetLength()<1e-5);
             std::cout<<"Maya channel blends consume evaluated constraint output and invalidate live\n";
         }
@@ -378,11 +396,11 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("pairBlend.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath target("/Rig/Dag/npairTarget");
             CHECK((pose.controlFrames.at(target).Origin()-GfVec3d(10,20,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/npairDriver")).GetAttribute(TfToken("avars:tx")).Set(4.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(target).Origin()-GfVec3d(14,20,0)).GetLength()<1e-5);
             std::cout<<"PairBlend translation preserves default blend weight and constraint inputs\n";
         }
@@ -409,11 +427,11 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("curveSample.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath sampled("/Rig/Dag/ncurveSampled");
             CHECK((pose.controlFrames.at(sampled).Origin()-GfVec3d(0.5,0,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(3.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(sampled).Origin()-GfVec3d(3.5,0,0)).GetLength()<1e-5);
             std::cout<<"Curve samplers read the live skinned CVs through missing-cache history\n";
         }
@@ -484,17 +502,17 @@ int main(int argc,char **argv) {
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             const SdfPath joint("/Rig/Dag/nstretchJoint"),settings("/Rig/Dag/nstretchSettings"),average("/Rig/Dag/naverageTarget");
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK(std::abs(pose.jointFramesFinal.at(joint).Origin()[0]-2)<1e-5);
             CHECK((pose.controlFrames.at(average).Origin()-GfVec3d(1,5,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(2.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK(std::abs(pose.jointFramesFinal.at(joint).Origin()[0]-2)<1e-5);
             CHECK(stage->GetPrimAtPath(settings).GetAttribute(TfToken("avars:maya_nstretch")).Set(1.0));
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK(std::abs(pose.jointFramesFinal.at(joint).Origin()[0]-4)<1e-5);
             CHECK(stage->GetPrimAtPath(settings).GetAttribute(TfToken("avars:maya_nglobalScale")).Set(2.0));
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK(std::abs(pose.jointFramesFinal.at(joint).Origin()[0]-4)<1e-5);
             CHECK(std::abs(pose.controlFrames.at(average).Origin()[0]-double(float(4.0f/3.0f)))<1e-5);
             std::cout<<"Maya stretch utilities retain sparse array semantics and live curve dependencies\n";
@@ -523,7 +541,7 @@ int main(int argc,char **argv) {
             const double initial[]={3.75,1.25,3.125,2},edited[]={6.25,3.75,6.25,4};
             for(int edit=0;edit<2;++edit) {
                 if(edit)CHECK(stage->GetPrimAtPath(SdfPath("/Rig/Dag/nfloatInputs")).GetAttribute(TfToken("avars:maya_na")).Set(5.0));
-                auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+                auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
                 CHECK(pose.controlFrames.at(SdfPath("/Rig/Dag/nnoOperationTarget")).Origin().GetLength()<1e-5);
                 for(int op=0;op<4;++op)CHECK(std::abs(pose.controlFrames.at(SdfPath("/Rig/Dag/nfloatTarget"+std::to_string(op))).Origin()[0]-(edit?edited[op]:initial[op]))<1e-5);
             }
@@ -563,11 +581,11 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("linearLoft.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath pinned("/Rig/Dag/nloftPinned");
             CHECK((pose.controlFrames.at(pinned).Origin()-GfVec3d(1,1,0)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail1")).GetAttribute(TfToken("avars:ty")).Set(4.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(pinned).Origin()-GfVec3d(1,3,0)).GetLength()<1e-5);
             // Coincident rails in a joint-driven initial seed still have a
             // defined longitudinal axis and width. Exercise that limiting
@@ -576,7 +594,7 @@ int main(int argc,char **argv) {
                 prim.GetAttribute(TfToken("inputs:loftTangentAxis")).Set(1);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail1")).GetAttribute(TfToken("avars:ty")).Set(-2.0);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail2")).GetAttribute(TfToken("avars:ty")).Set(-4.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(pinned).Origin()-GfVec3d(1,0,0)).GetLength()<1e-5);
             // Moving the middle rail changes the chord-length parameter
             // knot, so U=.25 samples Y=2 instead of uniform-loft Y=3.
@@ -586,7 +604,7 @@ int main(int argc,char **argv) {
             auto chordStage=UsdStage::Open(chordLayer);chordStage->SetEditTarget(chordStage->GetSessionLayer());
             rigExec::RigExecRigEvaluator chordEval(chordStage,SdfPath("/Rig"));CHECK(chordEval.Compile(&errors));
             chordStage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail1")).GetAttribute(TfToken("avars:ty")).Set(4.0);
-            auto chordPose=chordEval.Evaluate(UsdTimeCode::Default());CHECK(chordPose.valid);
+            auto chordPose=Read(chordEval.Evaluate(UsdTimeCode::Default()));CHECK(chordPose.valid);
             CHECK((chordPose.controlFrames.at(pinned).Origin()-GfVec3d(1,2,0)).GetLength()<1e-5);
             std::cout<<"Linear loft pins follow the live rail controls without cached surfaces\n";
         }
@@ -619,11 +637,11 @@ int main(int argc,char **argv) {
             auto layer=SdfLayer::CreateAnonymous("disc.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
-            auto pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath pinned("/Rig/Dag/ndiscPinned");
             CHECK((pose.controlFrames.at(pinned).Origin()-GfVec3d(0,2,0.25)).GetLength()<1e-5);
             stage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(3.0);
-            pose=e.Evaluate(UsdTimeCode::Default());CHECK(pose.valid);
+            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             CHECK((pose.controlFrames.at(pinned).Origin()-GfVec3d(3,2,0.25)).GetLength()<1e-5);
             std::cout<<"Procedural triangle-disc attachments retain their live skin driver\n";
         }
@@ -647,25 +665,25 @@ int main(int argc,char **argv) {
             }
             rigExec::RigExecRigEvaluator historyEval(historyStage,SdfPath("/Rig"));
             CHECK(historyEval.Compile(&errors));
-            auto historyPose=historyEval.Evaluate(UsdTimeCode::Default()); CHECK(historyPose.valid);
+            auto historyPose=Read(historyEval.Evaluate(UsdTimeCode::Default())); CHECK(historyPose.valid);
             CHECK((historyPose.movedProperties.at(points).Get<VtVec3fArray>()[2]-GfVec3f(1,2,0)).GetLength()<1e-5);
             historyStage->SetEditTarget(historyStage->GetSessionLayer());
             CHECK(historyStage->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(2.0));
-            historyPose=historyEval.Evaluate(UsdTimeCode::Default()); CHECK(historyPose.valid);
+            historyPose=Read(historyEval.Evaluate(UsdTimeCode::Default())); CHECK(historyPose.valid);
             CHECK((historyPose.movedProperties.at(points).Get<VtVec3fArray>()[2]-GfVec3f(3,2,0)).GetLength()<1e-5);
         }
         std::cout<<"Indirect skin history binding and unsupported-filter diagnostics passed\n";
         auto hierarchy=UsdStage::Open(std::string(argv[3])+"/constraintHierarchy.ma"); CHECK(hierarchy);
         rigExec::RigExecRigEvaluator hierarchyEval(hierarchy,SdfPath("/Rig"));
         CHECK(hierarchyEval.Compile(&errors));
-        auto hierarchyPose=hierarchyEval.Evaluate(UsdTimeCode::Default()); CHECK(hierarchyPose.valid);
+        auto hierarchyPose=Read(hierarchyEval.Evaluate(UsdTimeCode::Default())); CHECK(hierarchyPose.valid);
         SdfPath child("/Rig/Dag/nparent/nchild");
         CHECK((hierarchyPose.controlFrames.at(child).Origin()-GfVec3d(20,5,0)).GetLength()<1e-8);
         auto childFrame=hierarchyPose.controlFrames.at(child);
         CHECK((childFrame.X()-childFrame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
         hierarchy->SetEditTarget(hierarchy->GetSessionLayer());
         CHECK(hierarchy->GetPrimAtPath(SdfPath("/Rig/Dag/nparentDriver")).GetAttribute(TfToken("avars:rz")).Set(35.0));
-        hierarchyPose=hierarchyEval.Evaluate(UsdTimeCode::Default()); CHECK(hierarchyPose.valid);
+        hierarchyPose=Read(hierarchyEval.Evaluate(UsdTimeCode::Default())); CHECK(hierarchyPose.valid);
         CHECK((hierarchyPose.controlFrames.at(child).Origin()-GfVec3d(20,5,0)).GetLength()<1e-8);
         childFrame=hierarchyPose.controlFrames.at(child);
         CHECK((childFrame.X()-childFrame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);

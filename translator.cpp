@@ -1,6 +1,6 @@
 #include "translator.h"
-#include "rigExecRigging/rigBuilder.h"
-#include "rigExecRigging/schemaAuthoring.h"
+#include "rigExecAuthoring/rigBuilder.h"
+#include "rigExecAuthoring/schemaAuthoring.h"
 #include "pxr/base/gf/rotation.h"
 #include "pxr/base/gf/quatd.h"
 #include "pxr/base/gf/vec2f.h"
@@ -1730,7 +1730,9 @@ public:
                         if(l.in=="dlp" || l.in=="deformedLatticePoints")cage=l.src;
                         if(l.in=="blm" || l.in=="baseLatticeMatrix")base=parent[l.src];
                     }
-                    bool supported=cage>=0 && !geometry[cage].IsEmpty() && meshInputs.count(cage) && base>=0 && !dag[base].IsEmpty() &&
+                    // The FFD mover has no op on the current engine yet: keep the geometry and say so.
+                    const bool evaluated=false;
+                    bool supported=evaluated && cage>=0 && !geometry[cage].IsEmpty() && meshInputs.count(cage) && base>=0 && !dag[base].IsEmpty() &&
                         Scalar(node,"lo","local",0)==0 && Scalar(node,"fg","freezeGeometry",0)==0 && Scalar(node,"bog","bindToOriginalGeometry",0)==0 && Scalar(node,"upr","usePartialResolution",0)==0;
                     auto cache=supported?Attr(scene.nodes[meshInputs.at(cage)],"cc","cached"):nullptr;
                     const int outside=int(Scalar(node,"ot","outsideLattice",0));

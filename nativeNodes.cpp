@@ -1,5 +1,5 @@
 // Native USD Exec computations authored by the translator. No Maya runtime.
-#include "rigExec/types.h"
+#include "rigExec/api/types.h"
 #include "pxr/base/tf/staticTokens.h"
 #include "pxr/base/gf/rotation.h"
 #include "pxr/exec/exec/builtinComputations.h"
