@@ -28,9 +28,10 @@ Pose Read(rigExec::RigExecRigPose &&pose) {
 #define CHECK(x) do { if(!(x)) throw std::runtime_error("check failed: " #x); } while(false)
 int main(int argc,char **argv) {
     try {
-        CHECK(argc==4);
+        CHECK(argc==5);
         PlugRegistry::GetInstance().RegisterPlugins(argv[1]);
         PlugRegistry::GetInstance().RegisterPlugins(argv[2]);
+        PlugRegistry::GetInstance().RegisterPlugins(argv[4]);
         auto stage=UsdStage::Open(std::string(argv[3])+"/rig.ma"); CHECK(stage);
         rigExec::RigExecRigEvaluator evaluator(stage,SdfPath("/Rig"));
         std::vector<std::string> errors; bool compiled=evaluator.Compile(&errors);

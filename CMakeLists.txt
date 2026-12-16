@@ -35,6 +35,14 @@ elseif (UNIX)
     set_target_properties(usdMayaRig PROPERTIES INSTALL_RPATH "$ORIGIN")
 endif()
 
+# The FFD mover: the engine runs a plugin's point movers as ops.
+rigexec_add_op_plugin(usdMayaRigOps BINDERS
+    SOURCES mayaFfdOp.cpp
+    SCHEMA mayaFfd.usda
+    SCHEMA_TYPE RigExecMayaFfd
+    USD_ADAPTER mayaFfdMover.cpp
+    FACTORY MakeMayaFfdAdapter)
+
 # This test intentionally links only USD: discovery must load the plugin.
 option(USDMAYARIG_BUILD_TESTS "Build Maya ASCII reader tests" ${_maya_tests_default})
 if (USDMAYARIG_BUILD_TESTS)
@@ -57,7 +65,7 @@ if (USDMAYARIG_BUILD_TESTS)
     else()
         target_link_libraries(testUsdMayaRigEvaluation PRIVATE rigExec::rigExec)
     endif()
-    add_dependencies(testUsdMayaRigEvaluation usdMayaRig)
+    add_dependencies(testUsdMayaRigEvaluation usdMayaRig usdMayaRigOps)
     if(MSVC)
         foreach(_test testUsdMayaRig testUsdMayaRigEvaluation)
             target_compile_definitions(${_test} PRIVATE NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -65,5 +73,6 @@ if (USDMAYARIG_BUILD_TESTS)
         endforeach()
     endif()
     add_test(NAME testUsdMayaRigEvaluation COMMAND testUsdMayaRigEvaluation
-        "${_maya_resources}" "${_maya_schema}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures")
+        "${_maya_resources}" "${_maya_schema}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures"
+        "$<TARGET_GENEX_EVAL:usdMayaRigOps,$<TARGET_PROPERTY:usdMayaRigOps,RIGEXEC_PLUGIN_RESOURCE_DIR>>")
 endif()

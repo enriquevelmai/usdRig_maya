@@ -56,6 +56,9 @@ built. In a custom host, put these directories on `PXR_PLUGINPATH_NAME`
 * `<sidecar>/build/usd/usdMayaRig/resources` (or the matching
   `build-houdini` tree, or `lib/usd/usdMayaRig/resources` under an install
   prefix)
+* `<sidecar>/build/usd/rigExecOpPlugins` (or `lib/usd/rigExecOpPlugins` under
+  an install prefix), which holds the FFD mover's op plugin; without it
+  imported lattices are skipped with a compile notice
 * the RigExec schema resources beside it
   (`lib/usd/rigExecSchema/resources` under the RigExec install the sidecar
   was built against)
@@ -92,8 +95,9 @@ cmake --install build-maya --prefix /path/to/maya-plugin
 ```
 
 The library installs in `lib`; registration installs in
-`lib/usd/usdMayaRig/resources`. Register that resources directory alongside
-RigExec's schema. The plugin links to `rigExec::rigExecAuthoring` in standalone
+`lib/usd/usdMayaRig/resources`, and the FFD mover's op plugin in
+`lib/usd/rigExecOpPlugins`. Register those directories alongside
+RigExec's schema. The reader links to `rigExec::rigExecAuthoring` in standalone
 builds; it does not include or duplicate the rig engine's sources.
 
 ## Translation contract
@@ -117,7 +121,7 @@ builds; it does not include or duplicate the rig engine's sources.
 | Multi-chain deformer history (`og[N]`/`ip[N]`) | Static shells resolve per element, never from a sibling chain; vertex-less mid-chain shapes continue through their own input |
 | Post-skin deltaMush | Native `RigExecDeltaMushMover`, explicit rest points, iterative smoothing, border pinning, distance weights, displacement and envelope |
 | Live local-origin blendShape targets | Native blend inputs reading target geometry after its own history; target DAG placement is removed before applying the receiver's geometry matrix |
-| Two-by-two-by-two global FFD | Native `RigExecMayaFfd` using the evaluated cage, base matrix, painted point weights and outside-lattice exclusion or extrapolation |
+| Two-by-two-by-two global FFD | `RigExecMayaFfd`, a point mover this repository adds to the engine as an op plugin (`mayaFfd*`), using the evaluated cage, base matrix, painted point weights and outside-lattice exclusion or extrapolation |
 | DAG-matrix cluster | Native affine influence and component weights; relative clusters compensate for the handle parent and geometry matrix |
 | Unsupported post-skin filters | Skin binding preserved; the filter is recorded on `maya:unsupportedPostSkinFilters` and diagnosed |
 | Procedural input with no stored vertices upstream | Mesh skipped with a diagnostic naming the blocker plug |
@@ -175,8 +179,6 @@ Known limits:
   deformer envelope or a blend weight with one is diagnosed, not evaluated, and so
   is driving any channel of a node that a surface pin or follicle already places.
   Comparisons of such numbers use a ramp 1e-9 wide.
-* FFD lattices are diagnosed, not evaluated: their mover has not been brought to
-  the engine's op plugins yet.
 * No animation curves, expressions, arbitrary utility-node evaluation, spline IK,
   arbitrary blendshape/lattice or connected tweak deformation, arbitrary construction-history evaluation,
   custom Maya nodes, reference edits, DAG instancing, or Maya binary files.
@@ -209,8 +211,8 @@ Known limits:
 * Native connected frame providers currently force usdRig's baked evaluator to
   fall back to dynamic evaluation. Large translated constraint graphs can be
   slow; supporting those dependencies in the baked path requires usdRig work.
-  The Maya FFD plugin currently has no `.rigexec` binary encoder or playback
-  kernel; binary export rejects it rather than dropping the deformation.
+  The FFD mover runs as an op, which `.rigexec` files can hold; exporting and
+  playing back an imported lattice that way has not been tested.
 * Shader conversion approximates the listed surface inputs; procedural and
   layered shading, subsurface, sheen, emission, placement nodes and additional
   connections are not evaluated. A `bump2d` between a normal map and the
