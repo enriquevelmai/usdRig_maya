@@ -109,7 +109,7 @@ builds; it does not include or duplicate the rig engine's sources.
 | Rotation order, rotate axis, joint orient, pivots, offset-parent matrix | Maya channel composition in saved rest matrices and live affine providers |
 | Joint inverseScale / segmentScaleCompensate | Live inverse-scale channels applied after joint orientation; zero joint scales use Maya's nonsingular epsilon convention |
 | Direct translate/rotate/scale connections with identity local rest frames | Native avar channel connections |
-| Point, orient, scale, parent constraints | Native RigExec constraint movers, source weights, channel masks and offsets (a point offset follows the axes of the target's parent, like Maya's translate); dependency-ordered mover stack |
+| Point, orient, scale, parent constraints | Native RigExec constraint movers, source weights, channel masks and offsets (a point offset follows the axes of the target's parent and constant offset-parent matrix, like Maya's translate); dependency-ordered mover stack |
 | Polygon vertices, signed edges, faces | `UsdGeomMesh` under `/Rig/Geometry`, points in rig asset space, subdivision disabled |
 | Stored mesh vertex tweaks | Sparse `.pt` offsets applied to input vertices before skinning; animated/connected tweaks are not evaluated |
 | First UV set | Indexed, face-varying `primvars:st` |

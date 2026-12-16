@@ -1466,11 +1466,16 @@ public:
                 c.SetTranslationOffsets(offsetsT); c.SetRotationOffsets(offsetsR); handle=c;
             } else if(n.type=="pointConstraint") {
                 auto c=chain.AddPositionConstraint("constraint"); c.SetAffectTranslation(t[0],t[1],t[2]);
-                if(parent[target]<0) c.SetTranslationOffset(offset[0],offset[1],offset[2]);
+                // Maya's offset is a translate value: the target's offset parent
+                // matrix turns it, then its parent, unless it does not inherit.
+                // The engine's is along the world's axes.
+                if(offset!=GfVec3d(0) && !constantOpm.count(target))for(const auto &l:links)if(l.dst==target && l.src>=0 && (l.in=="opm" || l.in=="offsetParentMatrix")) {
+                    Warn("point constraint offset does not follow a driven offsetParentMatrix: "+n.name);break;
+                }
+                offset=OffsetMatrix(target).TransformDir(offset);
+                if(parent[target]<0 || Scalar(scene.nodes[target],"it","inheritsTransform",1)==0) c.SetTranslationOffset(offset[0],offset[1],offset[2]);
                 else if(offset!=GfVec3d(0)) {
-                    // Maya's offset is a translate value, along the axes of the
-                    // target's parent; the engine's is along the world's. Move
-                    // the sources by it, as the parent turns and scales it.
+                    // Move the sources by it, as the parent turns and scales it.
                     const auto above=FrameOf(dag[parent[target]]);
                     const auto moved=native.Difference(native.Position(native.Product({Times(Translation(offset)),above})),native.Position(native.Product({above})));
                     for(auto &path:paths) path=native.Provider(native.Product({Times(native.Position(native.Product({FrameOf(path)}))),Times(moved)}));

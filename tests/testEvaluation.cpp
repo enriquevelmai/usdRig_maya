@@ -179,6 +179,17 @@ int main(int argc,char **argv) {
             auto above=live->GetPrimAtPath(SdfPath("/Rig/Dag/nabove"));
             CHECK(above.GetAttribute(TfToken("avars:rz")).Set(90.0));CHECK((origin()-GfVec3d(3,0,0)).GetLength()<1e-6);
             CHECK(above.GetAttribute(TfToken("avars:sx")).Set(2.0));CHECK((origin()-GfVec3d(2,0,0)).GetLength()<1e-6);
+            // The same follower that does not inherit its parent, and with an
+            // offset parent matrix turning a quarter about Z.
+            const std::string point="createNode pointConstraint",quarter="setAttr \".opm\" -type \"matrix\" 0 1 0 0 -1 0 0 0 0 0 1 0 0 0 0 1;\n";
+            const std::pair<std::string,GfVec3d> frames[]={{"setAttr \".it\" no;\n",GfVec3d(5,0,0)},{"setAttr \".it\" no;\n"+quarter,GfVec3d(4,1,0)},{quarter,GfVec3d(3,0,0)}};
+            for(const auto &frame:frames) {
+                auto placed=text;placed.insert(placed.rfind(point),frame.first);
+                auto changed=SdfLayer::CreateAnonymous("pointFrame.ma");CHECK(changed->ImportFromString(placed));
+                auto stageOf=UsdStage::Open(changed);rigExec::RigExecRigEvaluator f(stageOf,SdfPath("/Rig"));CHECK(f.Compile(&errors));
+                auto pose=Read(f.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
+                CHECK((pose.controlFrames.at(held).Origin()-frame.second).GetLength()<1e-6);
+            }
             std::cout<<"Maya point constraint offsets follow the parent of the constrained node\n";
         }
         {
