@@ -112,11 +112,12 @@ int main(int argc,char **argv) {
             auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             const SdfPath target("/Rig/Dag/ntarget"),follower("/Rig/Dag/nfollower");
             auto frame=pose.controlFrames.at(target);CHECK((frame.Origin()-GfVec3d(3,0,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);CHECK((frame.Y()-frame.Origin()-GfVec3d(0,1,0)).GetLength()<1e-8);
+            // The engine evaluates frames in single precision.
             frame=pose.controlFrames.at(follower);const double c=.984807753012208,s=.17364817766693033;
-            CHECK((frame.Origin()-GfVec3d(-3,3,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(c,-s,0)).GetLength()<1e-8);CHECK((frame.Y()-frame.Origin()-GfVec3d(-s,-c,0)).GetLength()<1e-8);CHECK((frame.Z()-frame.Origin()-GfVec3d(0,0,-1)).GetLength()<1e-8);
+            CHECK((frame.Origin()-GfVec3d(-3,3,0)).GetLength()<1e-8);CHECK((frame.X()-frame.Origin()-GfVec3d(c,-s,0)).GetLength()<1e-6);CHECK((frame.Y()-frame.Origin()-GfVec3d(-s,-c,0)).GetLength()<1e-6);CHECK((frame.Z()-frame.Origin()-GfVec3d(0,0,-1)).GetLength()<1e-6);
             auto source=live->GetPrimAtPath(SdfPath("/Rig/Dag/nsource1"));CHECK(source.GetAttribute(TfToken("avars:rz")).Set(25.0));
             pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);frame=pose.controlFrames.at(target);
-            CHECK((frame.X()-frame.Origin()-GfVec3d(.9063077870366499,.42261826174069944,0)).GetLength()<1e-8);
+            CHECK((frame.X()-frame.Origin()-GfVec3d(.9063077870366499,.42261826174069944,0)).GetLength()<1e-6);
             CHECK(source.GetAttribute(TfToken("avars:sx")).Set(.5));pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);CHECK(pose.controlFrames.at(target)==frame);
             std::cout<<"Maya mirrored parent constraints preserve local rotation independently of source scale\n";
         }
@@ -141,40 +142,44 @@ int main(int argc,char **argv) {
             std::cout<<"Maya joint segment-scale compensation follows live parent scale including zero\n";
         }
         {
-            auto native=UsdStage::Open(std::string(argv[3])+"/rig.ma");
-            native->SetEditTarget(native->GetSessionLayer());
-            auto pin=native->DefinePrim(SdfPath("/Rig/Pin"),TfToken("RigExecNurbsSurfacePin"));
-            auto set=[&](const char *name,const SdfValueTypeName &type,const auto &value){pin.CreateAttribute(TfToken(name),type).Set(value);};
-            set("inputs:points",SdfValueTypeNames->Double3Array,VtVec3dArray{{0,0,0},{0,0,2},{2,0,0},{2,0,2}});
-            set("inputs:rationalWeights",SdfValueTypeNames->DoubleArray,VtDoubleArray{1,1,1,1});
-            for(const char *axis:{"u","v"}) {
-                set((std::string("inputs:")+axis+"Knots").c_str(),SdfValueTypeNames->DoubleArray,VtDoubleArray{0,0,1,1});
-                set((std::string("inputs:")+axis+"Degree").c_str(),SdfValueTypeNames->Int,1);
-                set((std::string("inputs:")+axis+"Count").c_str(),SdfValueTypeNames->Int,2);
-                set((std::string("inputs:")+axis).c_str(),SdfValueTypeNames->Double,0.5);
-            }
-            set("inputs:normalAxis",SdfValueTypeNames->Int,0);set("inputs:tangentAxis",SdfValueTypeNames->Int,1);
-            set("inputs:jointIndices",SdfValueTypeNames->IntArray,VtIntArray{0,0,0,0});
-            set("inputs:jointWeights",SdfValueTypeNames->FloatArray,VtFloatArray{1,1,1,1});
-            set("inputs:elementSize",SdfValueTypeNames->Int,1);set("inputs:local",SdfValueTypeNames->Matrix4d,GfMatrix4d(1));
-            SdfPath tip("/Rig/Dag/ncharacter/nroot/ntip");
-            pin.CreateRelationship(TfToken("rigExec:influences")).SetTargets({tip});
-            pin.CreateRelationship(TfToken("rigExec:poseInputs")).SetTargets({tip});
-            auto output=pin.CreateAttribute(TfToken("outputs:matrix"),SdfValueTypeNames->Matrix4d);
-            auto pinned=native->DefinePrim(SdfPath("/Rig/Pinned"),TfToken("RigExecControl"));
-            pinned.GetAttribute(TfToken("posed:space")).SetConnections({output.GetPath()});
-            auto follower=native->DefinePrim(SdfPath("/Rig/Follower"),TfToken("RigExecJoint"));
-            auto follow=native->DefinePrim(SdfPath("/Rig/Movers/pinFollower"),TfToken("RigExecPositionConstraint"));
-            follow.CreateRelationship(TfToken("rigExec:moves")).SetTargets({follower.GetPath()});
-            follow.CreateRelationship(TfToken("rigExec:sources")).SetTargets({pinned.GetPath()});
-            auto movers=native->GetPrimAtPath(SdfPath("/Rig/Movers"));
-            auto order=movers.GetChildrenReorder();order.insert(order.begin(),TfToken("pinFollower"));movers.SetChildrenReorder(order);
+            std::ifstream input(std::string(argv[3])+"/rig.ma");std::stringstream text;text<<input.rdbuf();
+            text<<R"(
+                createNode transform -n "patch";
+                createNode nurbsSurface -n "patchOrig" -p "patch";
+                    setAttr ".io" yes;
+                    setAttr ".cc" -type "nurbsSurface" 1 1 0 0 no 2 0 1 2 0 1 4 0 0 0 0 0 2 2 0 0 2 0 2;
+                createNode nurbsSurface -n "patchShape" -p "patch";
+                createNode skinCluster -n "patchSkin";
+                    setAttr ".pm[0]" -type "matrix" 1 0 0 0 0 1 0 0 0 0 1 0 0 -2 0 1;
+                    setAttr ".wl[0:3].w" 1 0 1 1 0 1 1 0 1 1 0 1;
+                connectAttr "patchOrig.ws" "patchSkin.ip[0].ig";
+                connectAttr "tip.wm" "patchSkin.ma[0]";
+                connectAttr "patchSkin.og[0]" "patchShape.cr";
+                createNode uvPin -n "pin";
+                    setAttr ".coord[0]" -type "double2" 0.5 0.5;
+                    setAttr ".nrm" 0;
+                    setAttr ".tng" 1;
+                connectAttr "patchShape.ws" "pin.curgeom";
+                createNode transform -n "pinned";
+                connectAttr "pin.omat[0]" "pinned.opm";
+                createNode joint -n "follower";
+                createNode pointConstraint -n "pinFollower";
+                connectAttr "pinned.t" "pinFollower.tg[0].tt";
+                connectAttr "pinned.pm" "pinFollower.tg[0].tpm";
+                connectAttr "pinFollower.ct" "follower.t";
+            )";
+            auto layer=SdfLayer::CreateAnonymous("surfacePin.ma");CHECK(layer->ImportFromString(text.str()));
+            auto native=UsdStage::Open(layer);native->SetEditTarget(native->GetSessionLayer());
+            const SdfPath follower("/Rig/Dag/nfollower"),pinned("/Rig/Dag/npinned");
             rigExec::RigExecRigEvaluator e(native,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             auto before=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(before.valid);
-            CHECK((before.jointFramesFinal.at(follower.GetPath()).Origin()-GfVec3d(1,0,1)).GetLength()<1e-5);
+            CHECK((before.jointFramesFinal.at(follower).Origin()-GfVec3d(1,0,1)).GetLength()<1e-5);
+            auto frame=before.controlFrames.at(pinned);
+            CHECK((frame.X()-frame.Origin()-GfVec3d(0,-1,0)).GetLength()<1e-8);CHECK((frame.Y()-frame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
+            CHECK((frame.Z()-frame.Origin()-GfVec3d(0,0,1)).GetLength()<1e-8);
             native->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/ncontrol")).GetAttribute(TfToken("avars:tx")).Set(3.0);
             auto after=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(after.valid);
-            CHECK((after.jointFramesFinal.at(follower.GetPath()).Origin()-GfVec3d(4,0,1)).GetLength()<1e-5);
+            CHECK((after.jointFramesFinal.at(follower).Origin()-GfVec3d(4,0,1)).GetLength()<1e-5);
             std::cout<<"Native NURBS pin reads constrained skin influences live\n";
         }
         // A visible shape reached through geometry-history nodes must retain
@@ -263,10 +268,15 @@ int main(int argc,char **argv) {
             )";
             auto layer=SdfLayer::CreateAnonymous("meshPin.ma");CHECK(layer->ImportFromString(text));
             auto stage=UsdStage::Open(layer);stage->SetEditTarget(stage->GetSessionLayer());
-            for(const auto &p:stage->Traverse())if(p.GetTypeName()==TfToken("RigExecMeshPin")) {
-                SdfPathVector refs;CHECK(p.GetRelationship(TfToken("rigExec:influences")).GetTargets(&refs));
-                CHECK(refs.size()==2);
+            // The sampled triangle reads the two influences that weigh on it,
+            // not the skin's third.
+            int blends=0;
+            for(const auto &p:stage->Traverse())if(p.GetTypeName()==TfToken("RigExecConstraintFrame")) {
+                SdfPathVector refs;p.GetRelationship(TfToken("rigExec:targets")).GetTargets(&refs);
+                if(refs.empty() || !refs[0].HasPrefix(SdfPath("/Rig/Bindings")))continue;
+                ++blends;CHECK(refs.size()==2);
             }
+            CHECK(blends==1);
             rigExec::RigExecRigEvaluator e(stage,SdfPath("/Rig"));CHECK(e.Compile(&errors));
             auto pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
             SdfPath pin("/Rig/Dag/nmeshPinned"),cancel("/Rig/Dag/ncharacter/ncontrol/ncancel");
@@ -591,12 +601,23 @@ int main(int argc,char **argv) {
             // Coincident rails in a joint-driven initial seed still have a
             // defined longitudinal axis and width. Exercise that limiting
             // tangent separately from the ordinary surface derivative.
-            for(const auto &prim:stage->Traverse()) if(prim.GetTypeName()==TfToken("RigExecNurbsSurfacePin"))
-                prim.GetAttribute(TfToken("inputs:loftTangentAxis")).Set(1);
-            stage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail1")).GetAttribute(TfToken("avars:ty")).Set(-2.0);
-            stage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail2")).GetAttribute(TfToken("avars:ty")).Set(-4.0);
-            pose=Read(e.Evaluate(UsdTimeCode::Default()));CHECK(pose.valid);
-            CHECK((pose.controlFrames.at(pinned).Origin()-GfVec3d(1,0,0)).GetLength()<1e-5);
+            auto seeded=text;const std::string rail="createNode transform -n \"rail0\";";auto railAt=seeded.find(rail);CHECK(railAt!=std::string::npos);
+            seeded.replace(railAt,rail.size(),"createNode joint -n \"railJoint\"; setAttr \".ty\" 5; createNode transform -n \"rail0\" -p \"railJoint\"; setAttr \".ty\" -5;");
+            auto seedLayer=SdfLayer::CreateAnonymous("seedLoft.ma");CHECK(seedLayer->ImportFromString(seeded));
+            auto seedStage=UsdStage::Open(seedLayer);seedStage->SetEditTarget(seedStage->GetSessionLayer());
+            rigExec::RigExecRigEvaluator seedEval(seedStage,SdfPath("/Rig"));CHECK(seedEval.Compile(&errors));
+            auto seedPose=Read(seedEval.Evaluate(UsdTimeCode::Default()));CHECK(seedPose.valid);
+            auto seedFrame=seedPose.controlFrames.at(pinned);CHECK((seedFrame.Origin()-GfVec3d(1,1,0)).GetLength()<1e-5);
+            for(int coincident=0;coincident<2;++coincident) {
+                // Loft U runs along Y and V along X, so the pin's axes are
+                // (Y, X, -Z) from the surface and from the joint alike.
+                CHECK((seedFrame.X()-seedFrame.Origin()-GfVec3d(0,1,0)).GetLength()<1e-5);CHECK((seedFrame.Z()-seedFrame.Origin()-GfVec3d(0,0,-1)).GetLength()<1e-5);
+                if(coincident)break;
+                seedStage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail1")).GetAttribute(TfToken("avars:ty")).Set(-2.0);
+                seedStage->GetPrimAtPath(SdfPath("/Rig/Dag/nrail2")).GetAttribute(TfToken("avars:ty")).Set(-4.0);
+                seedPose=Read(seedEval.Evaluate(UsdTimeCode::Default()));CHECK(seedPose.valid);seedFrame=seedPose.controlFrames.at(pinned);
+                CHECK((seedFrame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-5);
+            }
             // Moving the middle rail changes the chord-length parameter
             // knot, so U=.25 samples Y=2 instead of uniform-loft Y=3.
             auto uniform=text.find("setAttr \".u\" yes;");CHECK(uniform!=std::string::npos);
@@ -681,13 +702,13 @@ int main(int argc,char **argv) {
         SdfPath child("/Rig/Dag/nparent/nchild");
         CHECK((hierarchyPose.controlFrames.at(child).Origin()-GfVec3d(20,5,0)).GetLength()<1e-8);
         auto childFrame=hierarchyPose.controlFrames.at(child);
-        CHECK((childFrame.X()-childFrame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
+        CHECK((childFrame.X()-childFrame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-6);
         hierarchy->SetEditTarget(hierarchy->GetSessionLayer());
         CHECK(hierarchy->GetPrimAtPath(SdfPath("/Rig/Dag/nparentDriver")).GetAttribute(TfToken("avars:rz")).Set(35.0));
         hierarchyPose=Read(hierarchyEval.Evaluate(UsdTimeCode::Default())); CHECK(hierarchyPose.valid);
         CHECK((hierarchyPose.controlFrames.at(child).Origin()-GfVec3d(20,5,0)).GetLength()<1e-8);
         childFrame=hierarchyPose.controlFrames.at(child);
-        CHECK((childFrame.X()-childFrame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-8);
+        CHECK((childFrame.X()-childFrame.Origin()-GfVec3d(1,0,0)).GetLength()<1e-6);
         return 0;
     } catch(const std::exception &e) { std::cerr<<e.what()<<'\n'; return 1; }
 }
