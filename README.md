@@ -208,9 +208,7 @@ Known limits:
   its own driven offsetParentMatrix have not been proven Maya-equivalent.
   Enabled point/orient/parent constraints with zero initial source weights seed
   their explicit Maya rest channels before geometry and frame providers are built.
-* Native connected frame providers currently force usdRig's baked evaluator to
-  fall back to dynamic evaluation. Large translated constraint graphs can be
-  slow; supporting those dependencies in the baked path requires usdRig work.
+* Large translated constraint graphs take seconds to compile.
   The FFD mover runs as an op, which `.rigexec` files can hold; exporting and
   playing back an imported lattice that way has not been tested.
 * Shader conversion approximates the listed surface inputs; procedural and
