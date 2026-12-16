@@ -117,7 +117,7 @@ builds; it does not include or duplicate the rig engine's sources.
 | Open NURBS ribbon surfaces and uvPin | `UsdGeomNurbsPatch`, native linear skinning, rational surface position and tangents as weighted sums of the influence frames (`RigExecConstraintFrame`) |
 | Linear lofts from two-CV rails | Live rail transforms drive ribbon pins, with uniform or chord-length U parameters; intervening rebuildSurface fits are approximated by the input loft and diagnosed |
 | Rotate-plane / single-chain IK | Native `RigExecSingleChainIkConstraint`, pole targets, virtual terminal joints and preserved bone orientation |
-| Skin cluster | `RigExecSkinMover`, sparse Maya influence indices remapped to a dense palette, weights, normalization, envelope, linear or DQ skinning |
+| Skin cluster | `RigExecSkinMover`, sparse Maya influence indices remapped to a dense palette, weights, normalization, envelope, linear or DQ skinning; weight-blended skinning adds a `RigExecLayeredSkinMover` masked by `blendWeights` |
 | Multi-chain deformer history (`og[N]`/`ip[N]`) | Static shells resolve per element, never from a sibling chain; vertex-less mid-chain shapes continue through their own input |
 | Post-skin deltaMush | Native `RigExecDeltaMushMover`, explicit rest points, iterative smoothing, border pinning, distance weights, displacement and envelope |
 | Live local-origin blendShape targets | Native blend inputs reading target geometry after its own history; target DAG placement is removed before applying the receiver's geometry matrix |
@@ -198,9 +198,11 @@ Known limits:
   nonidentity scale and painted deltaMush weights are diagnosed as unsupported.
   The native detail-frame convention has not been proven numerically equivalent
   to Maya's implementation.
-  Blended linear/DQ skinning
-  is diagnosed rather than approximated. Maya-specific DQ scale behavior has
-  not been validated against Maya.
+  Weight-blended linear/DQ skinning is exact where the skin is the first
+  deformer of its geometry and its envelope is 0 or 1; after another deformer,
+  or with a partial or connected envelope, it is diagnosed rather than
+  approximated. Maya-specific DQ scale behavior has not been validated against
+  Maya.
 * Connected compose/multiply/decompose-matrix graphs, quaternion utility graphs and
   pairBlend rotations remain unsupported. Maya constraint weights resolve their
   initial scalar connections; changing connected IK/FK weights at runtime needs

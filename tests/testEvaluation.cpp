@@ -271,6 +271,54 @@ int main(int argc,char **argv) {
             unchanged=Read(dynamic.Evaluate(UsdTimeCode::Default()));CHECK(unchanged.valid);
             CHECK((unchanged.movedProperties.at(points).Get<VtVec3fArray>()[2]-GfVec3f(4,2,0)).GetLength()<1e-5);
             std::cout<<"Serial skins preserve live intermediate geometry and ignore cached points\n";
+
+            // The same binding solved linear, dual quaternion and blended.
+            auto solve=[&](std::string scene,const std::string &settings,size_t *warnings=nullptr) {
+                const std::string skin="createNode skinCluster -n \"skin\";";
+                auto pos=scene.find(skin);CHECK(pos!=std::string::npos);
+                scene.insert(pos+skin.size(),settings);
+                auto source=SdfLayer::CreateAnonymous("blendedSkin.ma");CHECK(source->ImportFromString(scene));
+                auto blended=UsdStage::Open(source);blended->SetEditTarget(blended->GetSessionLayer());
+                if(warnings) {
+                    *warnings=0;
+                    VtStringArray notes;
+                    auto attr=blended->GetPrimAtPath(SdfPath("/Rig")).GetAttribute(TfToken("maya:diagnostics"));
+                    if(attr) attr.Get(&notes);
+                    for(const auto &note:notes) if(note.find("weight-blended")!=std::string::npos) ++*warnings;
+                }
+                rigExec::RigExecRigEvaluator solver(blended,SdfPath("/Rig"));CHECK(solver.Compile(&errors));
+                CHECK(blended->GetPrimAtPath(SdfPath("/Rig/Dag/ncharacter/nroot/ntip")).GetAttribute(TfToken("avars:rz")).Set(80.0));
+                auto result=solver.Evaluate(UsdTimeCode::Default());CHECK(result.valid);
+                auto found=result.movedProperties.find(points);
+                return found==result.movedProperties.end() ? VtVec3fArray() : found->second.Get<VtVec3fArray>();
+            };
+            // Half of each joint on every point, so the two methods differ.
+            std::string half=buffer.str();
+            const std::string rows="setAttr \".wl[0:1].w\" 1 0 1 1 0 1;";
+            auto rowsAt=half.find(rows);CHECK(rowsAt!=std::string::npos);
+            half.replace(rowsAt,rows.size(),"setAttr \".wl[0:1].w\" 2 0 0.5 3 0.5 2 0 0.5 3 0.5;");
+            const auto linear=solve(half,"");
+            const auto dual=solve(half," setAttr \".skm\" 1;");
+            CHECK(linear.size()==4 && dual.size()==4 && (linear[1]-dual[1]).GetLength()>1e-2);
+            size_t warnings=0;
+            const auto mixed=solve(half," setAttr \".skm\" 2; setAttr -s 4 \".bw\"; setAttr \".bw[0:1]\" 1 0.25; setAttr \".bw[3:4]\" 0.5 1;",&warnings);
+            const float blend[]={1,.25f,0,.5f};
+            CHECK(mixed.size()==4 && warnings==0);
+            for(size_t v=0;v<4;++v) CHECK((mixed[v]-(linear[v]+blend[v]*(dual[v]-linear[v]))).GetLength()<1e-5);
+            // A map that is all 0 or all 1 is one of the plain methods.
+            CHECK(solve(half," setAttr \".skm\" 2;")==linear);
+            CHECK(solve(half," setAttr \".skm\" 2; setAttr \".bw[0:3]\" 1 1 1 1;")==dual);
+            // A partial envelope is reported, not approximated.
+            solve(half," setAttr \".skm\" 2; setAttr \".en\" 0.5; setAttr \".bw[1]\" 0.25;",&warnings);
+            CHECK(warnings==1);
+            // So is a blended skin over another one: its input is not the base.
+            auto second=text;
+            const std::string post="createNode skinCluster -n \"postSkin\";";
+            auto postAt=second.find(post);CHECK(postAt!=std::string::npos);
+            second.insert(postAt+post.size()," setAttr \".skm\" 2; setAttr \".bw[1]\" 0.25;");
+            solve(second,"",&warnings);
+            CHECK(warnings==1);
+            std::cout<<"Weight-blended skin mixes the linear and dual-quaternion results per point\n";
         }
         {
             auto text=buffer.str()+R"(

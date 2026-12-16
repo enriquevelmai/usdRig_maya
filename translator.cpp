@@ -277,6 +277,8 @@ public:
     std::map<int,SkinLayout> loftLayouts;
     std::map<int,std::vector<NativeNumber>> loftSpans;
     std::map<int,SdfPath> skinMovers,filterMovers;
+    // The dual-quaternion layer of a weight-blended skinCluster.
+    std::map<int,SdfPath> skinBlendMovers;
     std::map<int,int> meshInputs;
     std::map<int,GfMatrix4d> geometryMatrices;
     struct ScalarDestination { int node; std::string attribute; SdfPath destination; };
@@ -1484,6 +1486,21 @@ public:
             if(sources.size()>1 && n.type!="pointConstraint") Warn("multi-source Maya rotation/scale interpolation approximated by RigExec blending: " + n.name);
         }
     }
+    /// skinCluster.blendWeights, one per point: 0 is classic linear, 1 is
+    /// dual quaternion, and a point the scene does not store stays linear.
+    VtFloatArray SkinBlendWeights(const Node &node,size_t count) {
+        VtFloatArray blend(count,0.0f);
+        for(const auto &a:node.attributes) if(!a.values.empty() && (Starts(a.name,"bw[") || Starts(a.name,"blendWeights["))) {
+            auto range=Range(a.name,Starts(a.name,"bw[") ? "bw" : "blendWeights");
+            if(a.values.size()!=range.second-range.first+1) throw std::runtime_error("skin blend weight range mismatch: "+node.name);
+            for(size_t v=range.first;v<=range.second;++v) {
+                // Maya keeps the weights of points a later edit removed.
+                if(v>=count) break;
+                blend[v]=std::clamp(static_cast<float>(Number(a.values[v-range.first])),0.0f,1.0f);
+            }
+        }
+        return blend;
+    }
     void Skin(int index,std::set<int> &skinned) {
         const auto &node=scene.nodes[index];
         std::map<int,int> influences;
@@ -1577,15 +1594,48 @@ public:
         std::vector<int> ids(points.size()*slots,0); std::vector<float> values(ids.size(),0);
         for(size_t v=0;v<weights.size();++v) { size_t j=0; for(const auto &w:weights[v]) { ids[v*slots+j]=w.first; values[v*slots+j]=w.second; ++j; } }
         int method=static_cast<int>(Scalar(node,"skm","skinningMethod",0));
-        if(method!=0 && method!=1) { Warn("blended linear/DQ skinning is unsupported: " + node.name); return; }
+        if(method<0 || method>2) { Warn("unknown skinningMethod: " + node.name); return; }
+        VtFloatArray blend;
+        if(method==2) {
+            blend=SkinBlendWeights(node,points.size());
+            const bool linear=std::all_of(blend.cbegin(),blend.cend(),[](float w){return w==0;});
+            const bool dual=std::all_of(blend.cbegin(),blend.cend(),[](float w){return w==1;});
+            if(linear || dual) method=linear ? 0 : 1;
+        }
+        if(method==2) {
+            // The layers below each take the envelope, which composes to
+            // Maya's single envelope only where it is off or full.
+            const double envelope=Scalar(node,"en","envelope",1);
+            const bool driven=std::any_of(links.begin(),links.end(),[&](const auto &l){return l.dst==index && (l.in=="en" || l.in=="envelope");});
+            if(driven || (envelope!=0 && envelope!=1)) { Warn("weight-blended skinning with a partial or connected envelope is unsupported: " + node.name); return; }
+        }
         auto chain=rig.NewMoverChain("skin_"+std::to_string(index),geometry[target].AppendProperty(TfToken("points")));
         auto mover=chain.AddSkinMover("skin",providers,{}, {},TfToken("final"));
         skinMovers[index]=mover.GetPath();
         mover.SetReadPhase(TfToken("final"));
-        mover.SetJointInfluences(ids,values,slots); mover.SetSkinningMethod(TfToken(method==0 ? "classicLinear" : "dualQuaternion"));
+        mover.SetJointInfluences(ids,values,slots); mover.SetSkinningMethod(TfToken(method==1 ? "dualQuaternion" : "classicLinear"));
         mover.SetDefaultWeight(static_cast<float>(Scalar(node,"en","envelope",1)));
         std::vector<std::string> unsupported;
         TfTokenVector stack{TfToken("skin")};
+        if(method==2) {
+            // linear + blend * (dual quaternion - linear): the base points
+            // skinned again and masked by the blend, over the linear skin.
+            auto values2=values;
+            for(size_t v=0;v<blend.size();++v) if(blend[v]==0) std::fill_n(values2.begin()+v*slots,slots,0.0f);
+            auto layer=stage->DefinePrim(chain.GetScopePath().AppendChild(TfToken("skinBlend")),TfToken("RigExecLayeredSkinMover"));
+            layer.CreateRelationship(TfToken("rigExec:moves")).SetTargets({geometry[target].AppendProperty(TfToken("points"))});
+            auto palette=layer.CreateRelationship(TfToken("rigExec:influences"));
+            palette.SetTargets(providers); palette.SetMetadata(TfToken("rigExecReadPhase"),TfToken("final"));
+            layer.CreateAttribute(TfToken("rigExec:elementSize"),SdfValueTypeNames->Int,false,SdfVariabilityUniform).Set(slots);
+            layer.CreateAttribute(TfToken("rigExec:jointIndices"),SdfValueTypeNames->IntArray).Set(Vt(ids));
+            layer.CreateAttribute(TfToken("rigExec:jointWeights"),SdfValueTypeNames->FloatArray).Set(Vt(values2));
+            layer.CreateAttribute(TfToken("rigExec:skinningMethod"),SdfValueTypeNames->Token,false,SdfVariabilityUniform).Set(TfToken("dualQuaternion"));
+            layer.CreateAttribute(TfToken("inputs:useBaseInput"),SdfValueTypeNames->Bool,false,SdfVariabilityUniform).Set(true);
+            layer.CreateAttribute(TfToken("inputs:mask"),SdfValueTypeNames->FloatArray).Set(blend);
+            layer.CreateAttribute(TfToken("inputs:defaultWeight"),SdfValueTypeNames->Float).Set(static_cast<float>(Scalar(node,"en","envelope",1)));
+            skinBlendMovers[index]=layer.GetPath();
+            stack.insert(stack.begin(),layer.GetPath().GetNameToken());
+        }
         for(const auto &name:filters) {
             int f=Find(name);const auto &filter=scene.nodes[f];
             if(filter.type!="deltaMush") {
@@ -1821,6 +1871,13 @@ public:
                     for(auto &l:links)if(l.dst==index && (l.in=="ma" || l.in=="matrix" || l.in=="x"))l.used=true;
                 }
                 if(!skin && !filterMovers.count(index))continue;
+                const bool blended=skin && skinBlendMovers.count(index);
+                if(blended && !order.empty()) {
+                    // The dual-quaternion layer skins the base points, which
+                    // are the skin's input only when nothing runs before it.
+                    Warn("weight-blended skinning after another deformer is unsupported: "+node.name);
+                    continue;
+                }
                 const SdfPath from=skin ? skinMovers.at(index) : filterMovers.at(index);
                 const SdfPath to=chain.GetScopePath().AppendChild(TfToken("op_"+std::to_string(index)));
                 if(!SdfCopySpec(layer,from,layer,to)) throw std::runtime_error("cannot copy geometry history operation");
@@ -1828,6 +1885,12 @@ public:
                 prim.GetRelationship(TfToken("rigExec:moves")).SetTargets({target.AppendProperty(TfToken("points"))});
                 scalarDestinations.push_back({index,"en",to.AppendProperty(TfToken("inputs:defaultWeight"))});
                 order.push_back(to.GetNameToken());
+                if(blended) {
+                    const SdfPath layerPath=chain.GetScopePath().AppendChild(TfToken("op_"+std::to_string(index)+"_blend"));
+                    if(!SdfCopySpec(layer,skinBlendMovers.at(index),layer,layerPath)) throw std::runtime_error("cannot copy geometry history operation");
+                    stage->GetPrimAtPath(layerPath).GetRelationship(TfToken("rigExec:moves")).SetTargets({target.AppendProperty(TfToken("points"))});
+                    order.push_back(layerPath.GetNameToken());
+                }
                 mapped[i].insert(index);
                 if(skin) {
                     const auto &layout=skinLayouts.at(index);
