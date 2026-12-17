@@ -492,21 +492,29 @@ class Exporter:
 
     def Spaces(self):
         """{space attribute path: {"control": the control it places,
-        "writable": the channels of it a matched switch may write}}. The
-        rig publishes each control's match row per space
-        (spaces:matchValues)."""
+        "writable": the channels of it a matched switch may write, "also":
+        the other controls the same value places}}. The rig publishes each
+        control's match row per space (spaces:matchValues)."""
         try:
             import spaceMatch
         except ImportError:
             return {}
         spaces = {}
-        for active, switch in spaceMatch.Switches(self.stage).items():
-            if not switch.control.HasPrefix(self.rigPath):
+        for active, switches in spaceMatch.Switches(self.stage).items():
+            placed = [{"control": str(switch.control),
+                       "writable": list(switch.writable)}
+                      for switch in switches
+                      if switch.control.HasPrefix(self.rigPath)]
+            if not placed:
                 continue
-            labels = self._SpaceLabels().get(str(active), [])
-            spaces[str(active)] = {"control": str(switch.control),
-                                   "writable": list(switch.writable),
-                                   "labels": labels}
+            # The labels sit under the value each switch reads, which may be
+            # a proxy of the one written.
+            labels = next((found for found in map(
+                self._SpaceLabels().get,
+                [str(active)] + [str(s.active) for s in switches])
+                if found), [])
+            spaces[str(active)] = dict(placed[0], labels=labels,
+                                       also=placed[1:])
         return spaces
 
 

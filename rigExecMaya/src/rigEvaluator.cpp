@@ -40,16 +40,15 @@ CopyMatrix(const rigExec::RrMat4T<Scalar> &m, double out[16])
     std::copy_n(m.data(), 16, out);
 }
 
-// A published point frame (origin, then the tips of its three axes) as a
-// row-vector matrix: the three axis vectors, then the origin.
+// A published point frame (the origin, then its three axis vectors) as a
+// row-vector matrix: the axes, then the origin.
 void
 FrameMatrix(const rigExec::RrPointFrame &frame, double out[16])
 {
     const rigExec::RrVec3r &origin = frame.points[0];
     for (int r = 0; r < 3; ++r) {
         for (int c = 0; c < 3; ++c) {
-            out[r * 4 + c] =
-                double(frame.points[size_t(r + 1)][c]) - double(origin[c]);
+            out[r * 4 + c] = frame.points[size_t(r + 1)][c];
         }
         out[r * 4 + 3] = 0.0;
     }
