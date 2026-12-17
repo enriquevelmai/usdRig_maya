@@ -35,7 +35,9 @@ when that is set. A saved scene points at its rig's bake there.
 - one Maya transform per rig control, mirroring the control hierarchy. Only
   controls that author `guide:shape` get curves, drawn from their `guide:*`
   shape. Constraint, aim and helper transforms leave it unauthored and stay
-  plain transforms;
+  plain transforms. The drawn curves fade with the guide's
+  `guide:displayOpacity`: an IK/FK switch or a visibility dial hides them,
+  and a hidden control's show while it is selected;
 - rotate order set from `avars:rotationOrder`;
 - the translation, rotation and scale avars on Maya's own channels, and the
   other avars as keyable attributes of the same names (`avars:space` becomes

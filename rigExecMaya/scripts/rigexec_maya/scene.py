@@ -225,6 +225,15 @@ def _SetTables(node, description):
     shaderMatrices = _ShaderMatrices(description)[0]
     cmds.setAttr(node + ".shaderMatrixPath", len(shaderMatrices),
                  *shaderMatrices, type="stringArray")
+    # How each control's guide fades, so the drawn curves do too.
+    fades = [(c["guide"] or {}).get("opacity") or {} for c in controls]
+    cmds.setAttr(node + ".guidePath", 2 * len(fades),
+                 *[f.get(key, "") for f in fades for key in ("own", "source")],
+                 type="stringArray")
+    cmds.setAttr(node + ".guideRule",
+                 [float(v) for f in fades
+                  for v in (f.get("value", 1.0), f.get("floor", 0.0),
+                            f.get("invert", False))], type="doubleArray")
 
 
 def _ChannelSigns(description):

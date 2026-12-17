@@ -79,9 +79,15 @@ RigSetup::ControlMatricesOffset() const
 }
 
 size_t
-RigSetup::MeshMatricesOffset() const
+RigSetup::GuideOpacitiesOffset() const
 {
     return ControlMatricesOffset() + controlPaths.size() * 128;
+}
+
+size_t
+RigSetup::MeshMatricesOffset() const
+{
+    return GuideOpacitiesOffset() + controlPaths.size() * 8;
 }
 
 size_t
@@ -134,6 +140,19 @@ RigEvaluator::Create(std::shared_ptr<const RigSetup> setup,
     const auto published = evaluator->_reader->GetProviderFramePublications();
     for (size_t slot = 0; slot < published.size(); ++slot) {
         evaluator->_frameSlots.emplace(published[slot].path, slot);
+    }
+    if (setup->guides.size() == setup->controlPaths.size()) {
+        for (const RigSetup::Guide &guide : setup->guides) {
+            evaluator->_guidePaths.push_back(guide.own);
+            evaluator->_guidePaths.push_back(guide.dial);
+            const auto found =
+                std::find(setup->channelPaths.begin(),
+                          setup->channelPaths.end(), guide.dial);
+            evaluator->_guideChannels.push_back(
+                found == setup->channelPaths.end()
+                    ? -1
+                    : long(found - setup->channelPaths.begin()));
+        }
     }
     evaluator->_setup = std::move(setup);
     return evaluator;
@@ -266,6 +285,8 @@ RigEvaluator::Evaluate(const std::vector<double> &values,
         std::memcpy(out + offset, matrix, sizeof(matrix));
         offset += 128;
     }
+    _GuideOpacities(values, out + offset);
+    offset += setup.controlPaths.size() * 8;
 
     std::map<std::string, const rigExec::RrMat4r *> providers;
     for (const auto &xform : _reader->GetProviderXforms()) {
@@ -306,6 +327,37 @@ RigEvaluator::Evaluate(const std::vector<double> &values,
         }
     }
     return true;
+}
+
+void
+RigEvaluator::_GuideOpacities(const std::vector<double> &values, uint8_t *out)
+{
+    const RigSetup &setup = *_setup;
+    std::vector<double> opacities(setup.controlPaths.size(), 1.0);
+    if (!_guideChannels.empty()) {
+        const std::vector<double> computed = PropertyValues(_guidePaths);
+        for (size_t c = 0; c < opacities.size(); ++c) {
+            const RigSetup::Guide &guide = setup.guides[c];
+            opacities[c] = guide.opacity;
+            if (guide.dial.empty()) {
+                continue;
+            }
+            double dial = computed[2 * c];
+            if (std::isnan(dial)) {
+                dial = computed[2 * c + 1];
+            }
+            // A dial the rig does not compute is a channel, or holds still.
+            if (std::isnan(dial) && _guideChannels[c] >= 0) {
+                dial = values[size_t(_guideChannels[c])];
+            }
+            if (!std::isnan(dial)) {
+                opacities[c] = std::min(
+                    1.0, std::max(guide.floor, guide.invert ? 1.0 - dial
+                                                            : dial));
+            }
+        }
+    }
+    std::memcpy(out, opacities.data(), opacities.size() * 8);
 }
 
 bool
