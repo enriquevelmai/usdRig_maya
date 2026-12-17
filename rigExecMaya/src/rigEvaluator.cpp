@@ -377,6 +377,35 @@ RigEvaluator::Published(const std::vector<double> &values,
     return false;
 }
 
+std::vector<double>
+RigEvaluator::PropertyValues(const std::vector<std::string> &paths) const
+{
+    std::vector<double> out(paths.size(),
+                            std::numeric_limits<double>::quiet_NaN());
+    if (paths.empty()) {
+        return out;
+    }
+    // In path order.
+    const auto &values = _reader->GetPropertyValues();
+    for (size_t i = 0; i < paths.size(); ++i) {
+        const auto found = std::lower_bound(
+            values.begin(), values.end(), paths[i],
+            [](const auto &value, const std::string &path) {
+                return value.path < path;
+            });
+        if (found == values.end() || found->path != paths[i]) {
+            continue;
+        }
+        using Tag = rigExec::RrPropertyValue::Tag;
+        if (found->value.tag == Tag::Double) {
+            out[i] = found->value.f64;
+        } else if (found->value.tag == Tag::Float) {
+            out[i] = double(found->value.f32);
+        }
+    }
+    return out;
+}
+
 bool
 RigEvaluator::Reach(std::vector<ChannelReach> *reach) const
 {

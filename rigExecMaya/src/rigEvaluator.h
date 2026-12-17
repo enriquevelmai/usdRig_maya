@@ -95,6 +95,11 @@ public:
     bool Published(const std::vector<double> &values, const std::string &path,
                    std::vector<double> *out, std::string *error);
 
+    // What the last evaluation gave the properties at `paths`, NaN for one no
+    // part of the rig computes (a channel nothing revises).
+    std::vector<double>
+    PropertyValues(const std::vector<std::string> &paths) const;
+
     // Runs each evaluation's independent parts on `pool` (none: one
     // thread). The node's own evaluator uses the shared pool; the playback
     // fill's evaluators already run side by side, one thread each.
