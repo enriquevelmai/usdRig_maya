@@ -1642,7 +1642,7 @@ public:
             layer.ApplyAPI(TfToken("RigExecMoverAPI"));
             layer.CreateRelationship(TfToken("rigExec:moves")).SetTargets({geometry[target].AppendProperty(TfToken("points"))});
             auto palette=layer.CreateRelationship(TfToken("rigExec:influences"));
-            palette.SetTargets(providers); palette.SetMetadata(TfToken("rigExecReadPhase"),TfToken("final"));
+            palette.SetTargets(providers); palette.SetMetadata(TfToken("rigExecReadPhase"),VtValue(std::string("final")));
             layer.CreateAttribute(TfToken("rigExec:elementSize"),SdfValueTypeNames->Int,false,SdfVariabilityUniform).Set(slots);
             layer.CreateAttribute(TfToken("rigExec:jointIndices"),SdfValueTypeNames->IntArray).Set(Vt(ids));
             layer.CreateAttribute(TfToken("rigExec:jointWeights"),SdfValueTypeNames->FloatArray).Set(Vt(values2));
@@ -1821,7 +1821,7 @@ public:
                     prim.ApplyAPI(TfToken("RigExecMoverAPI"));
                     prim.CreateRelationship(TfToken("rigExec:moves")).SetTargets({target.AppendProperty(TfToken("points"))});
                     for(const auto &[name,to]:{std::pair<const char *,SdfPath>{"rigExec:cage",geometry[cage]},{"rigExec:transform",ffdBases.at(index)}}) {
-                        auto rel=prim.CreateRelationship(TfToken(name));rel.SetTargets({to});rel.SetMetadata(TfToken("rigExecReadPhase"),TfToken("final"));
+                        auto rel=prim.CreateRelationship(TfToken(name));rel.SetTargets({to});rel.SetMetadata(TfToken("rigExecReadPhase"),VtValue(std::string("final")));
                     }
                     prim.CreateAttribute(TfToken("inputs:outside"),SdfValueTypeNames->Int).Set(outside);
                     prim.GetAttribute(TfToken("inputs:defaultWeight")).Set(float(Scalar(node,"en","envelope",1)));

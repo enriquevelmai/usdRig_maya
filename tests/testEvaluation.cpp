@@ -105,7 +105,7 @@ int main(int argc,char **argv) {
             CHECK(live->GetPrimAtPath(SdfPath("/Rig/Dag/nhandleParent")).GetAttribute(TfToken("avars:tx")).Set(20.0));CHECK(sample()==changed);
             CHECK(handle.GetAttribute(TfToken("avars:tz")).Set(0.0));CHECK(sample()==rest);
             UsdPrim ffd;for(const auto &prim:live->Traverse()) if(prim.GetTypeName()==TfToken("RigExecMayaFfd"))ffd=prim;CHECK(ffd);
-            for(const char *name:{"rigExec:cage","rigExec:transform"}) {TfToken phase;CHECK(ffd.GetRelationship(TfToken(name)).GetMetadata(TfToken("rigExecReadPhase"),&phase) && phase==TfToken("final"));}
+            for(const char *name:{"rigExec:cage","rigExec:transform"}) {std::string phase;CHECK(ffd.GetRelationship(TfToken(name)).GetMetadata(TfToken("rigExecReadPhase"),&phase) && phase=="final");}
             // An outside mode the op does not have is refused before the frame runs, and the rig recovers.
             int outside=0;CHECK(ffd.GetAttribute(TfToken("inputs:outside")).Get(&outside));CHECK(ffd.GetAttribute(TfToken("inputs:outside")).Set(2));
             CHECK(!Read(e.Evaluate(UsdTimeCode::Default())).valid);

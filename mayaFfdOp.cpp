@@ -26,7 +26,7 @@ bool Fail(std::string *error,const char *why) {if(error)*error=std::string("Maya
 template<class V> bool Finite(const V &v) {return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);}
 struct State { std::vector<Vec3f> points; };
 // What the counts and host values show, before a frame runs; Run keeps the
-// checks for the counts a fed input only knows at the frame.
+// checks for what only the frame shows (a fed count, a changed lookup).
 bool Validate(const RigExecOpCheck &check,std::string *error) {
     const auto count=[&](const RigExecPortHandle &port) {return check.elements?check.elements[port.Index()]:SIZE_MAX;};
     const size_t cage=count(MayaFfdCage()),weights=count(MayaFfdWeights()),points=count(MayaFfdPoints());
@@ -75,7 +75,7 @@ constexpr uint32_t kIn=kRigExecPortInput;
 const RigExecPortDesc kPorts[]={
     {&MayaFfdPoints(),&rigExecStd::Vec3fArray(),kIn|kRigExecPortNeighbourhood,"points"},
     {&MayaFfdCage(),&rigExecStd::Vec3fArray(),kIn,"cage"},
-    {&MayaFfdOutside(),&rigExecStd::IntType(),kIn|kRigExecPortChecked,"outside"},
+    {&MayaFfdOutside(),&rigExecStd::IntType(),kIn,"outside"},
     {&MayaFfdWeights(),&rigExecStd::FloatArray(),kIn,"weights"},
     {&MayaFfdBase(),&rigExecStd::Mat4dType(),kIn,"base"},
     {&MayaFfdOut(),&rigExecStd::Vec3fArray(),kRigExecPortOutput|kRigExecPortPointwise,"out",RigExecOutputBound::Input,&MayaFfdPoints()},
