@@ -104,7 +104,13 @@ int main(int argc,char **argv) {
             auto changed=sample();CHECK((changed[0]-GfVec3f(0,2,.1)).GetLength()<1e-5);CHECK((changed[1]-GfVec3f(2,2,.3)).GetLength()<1e-5);CHECK((changed[2]-GfVec3f(1,3,1.8)).GetLength()<1e-5);CHECK(changed[3]==rest[3]);
             CHECK(live->GetPrimAtPath(SdfPath("/Rig/Dag/nhandleParent")).GetAttribute(TfToken("avars:tx")).Set(20.0));CHECK(sample()==changed);
             CHECK(handle.GetAttribute(TfToken("avars:tz")).Set(0.0));CHECK(sample()==rest);
-            std::cout<<"Live two-by-two Maya FFD: relative tagged corners and outside extrapolation passed\n";
+            UsdPrim ffd;for(const auto &prim:live->Traverse()) if(prim.GetTypeName()==TfToken("RigExecMayaFfd"))ffd=prim;CHECK(ffd);
+            for(const char *name:{"rigExec:cage","rigExec:transform"}) {TfToken phase;CHECK(ffd.GetRelationship(TfToken(name)).GetMetadata(TfToken("rigExecReadPhase"),&phase) && phase==TfToken("final"));}
+            // An outside mode the op does not have is refused before the frame runs, and the rig recovers.
+            int outside=0;CHECK(ffd.GetAttribute(TfToken("inputs:outside")).Get(&outside));CHECK(ffd.GetAttribute(TfToken("inputs:outside")).Set(2));
+            CHECK(!Read(e.Evaluate(UsdTimeCode::Default())).valid);
+            CHECK(ffd.GetAttribute(TfToken("inputs:outside")).Set(outside));CHECK(sample()==rest);
+            std::cout<<"Live two-by-two Maya FFD: relative tagged corners, outside extrapolation, declared phases and a refused outside mode passed\n";
         }
         {
             auto live=UsdStage::Open(std::string(argv[3])+"/mirrorConstraint.ma");CHECK(live);live->SetEditTarget(live->GetSessionLayer());
