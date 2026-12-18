@@ -329,6 +329,9 @@ RigEvaluator::Evaluate(const std::vector<double> &values,
     return true;
 }
 
+// usdRig's guide:displayOpacity rule (libs/rigExecSchema/schema.usda): a
+// connected opacity draws its dial, 1 - it when inverted, never under the
+// floor; an unconnected one draws its value. Keep the two in step.
 void
 RigEvaluator::_GuideOpacities(const std::vector<double> &values, uint8_t *out)
 {
@@ -346,15 +349,16 @@ RigEvaluator::_GuideOpacities(const std::vector<double> &values, uint8_t *out)
             if (std::isnan(dial)) {
                 dial = computed[2 * c + 1];
             }
-            // A dial the rig does not compute is a channel, or holds still.
+            // A dial the rig does not compute is a channel, or holds still at
+            // the value it was exported with; the rule applies either way.
             if (std::isnan(dial) && _guideChannels[c] >= 0) {
                 dial = values[size_t(_guideChannels[c])];
             }
-            if (!std::isnan(dial)) {
-                opacities[c] = std::min(
-                    1.0, std::max(guide.floor, guide.invert ? 1.0 - dial
-                                                            : dial));
+            if (std::isnan(dial)) {
+                dial = guide.opacity;
             }
+            opacities[c] = std::min(
+                1.0, std::max(guide.floor, guide.invert ? 1.0 - dial : dial));
         }
     }
     std::memcpy(out, opacities.data(), opacities.size() * 8);
