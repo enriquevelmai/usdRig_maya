@@ -1,4 +1,5 @@
-// Binds RigExecMayaFfd: its cage and base lattice are read at their final phase.
+// Binds RigExecMayaFfd: its cage and base lattice are read at the phase their
+// relationships declare (rigExecReadPhase); the importer declares final.
 #include "rigExec/api/moverRegistry.h"
 #include "rigExecScene/sceneDescriptors.h"
 #include "usdMayaRigOpsSchema.h"
@@ -16,17 +17,24 @@ std::vector<RigExecRevisionLeafKey> Inputs(const SdfPath &mover,const SdfPath &c
         key(mover.AppendProperty(kOutside),RigExecRevisionLeafType::Int,VtValue(int(usdMayaRigOpsSchema::inputs_outside))),
         key(mover.AppendProperty(kWeights),RigExecRevisionLeafType::FloatArray,VtValue(VtFloatArray()))};
 }
-void Fill(const SdfPathVector &cage,const SdfPathVector &base,RigExecRevisionBinding *binding) {
-    const RigExecReadPhase final{RigExecReadPhaseKind::Final,{}};
+void Fill(const SdfPathVector &cage,const SdfPathVector &base,const RigExecReadPhase &cagePhase,const RigExecReadPhase &basePhase,RigExecRevisionBinding *binding) {
     if(cage.size()==1) {
         binding->cagePoints=cage[0].IsPrimPath()?cage[0].AppendProperty(kPoints):cage[0];
-        binding->phases[binding->cagePoints]=final;
+        if(!cagePhase.IsBase())binding->phases[binding->cagePoints]=cagePhase;
     }
     if(base.size()==1)binding->transform=base[0];
-    binding->transformPhase=final;
+    binding->transformPhase=basePhase;
+}
+// A captured relationship's phase: base or final, the two a lattice reads.
+bool PhaseOf(const TfToken &authored,RigExecReadPhase *phase,std::string *error) {
+    if(authored==RigExecSceneBasePhase) {*phase={};return true;}
+    if(authored==RigExecSceneFinalPhase) {*phase={RigExecReadPhaseKind::Final,{}};return true;}
+    if(error)*error="Maya FFD reads its cage and base lattice at the base or final phase";
+    return false;
 }
 void Bind(const RigExecMoverBindContext &ctx) {
-    Fill(RigExecRelationshipTargets(ctx.moverPrim,kCage),RigExecRelationshipTargets(ctx.moverPrim,kTransform),ctx.binding);
+    Fill(RigExecRelationshipTargets(ctx.moverPrim,kCage),RigExecRelationshipTargets(ctx.moverPrim,kTransform),
+        RigExecPhaseForInput(ctx.moverPrim,kCage),RigExecPhaseForInput(ctx.moverPrim,kTransform),ctx.binding);
 }
 bool Validate(const RigExecMoverValidateContext &ctx,std::string *error) {
     const auto cage=RigExecRelationshipTargets(ctx.prim,kCage),base=RigExecRelationshipTargets(ctx.prim,kTransform);
@@ -46,7 +54,9 @@ bool CompileScene(const RigExecSceneDescriptors &scene,const SdfPath &mover,cons
         if(error)*error="Maya FFD requires one point cage and one base matrix provider";
         return false;
     }
-    Fill({cage->second.fact.targets.front()},{base->second.fact.targets.front()},binding);
+    RigExecReadPhase cagePhase,basePhase;
+    if(!PhaseOf(cage->second.readPhase,&cagePhase,error) || !PhaseOf(base->second.readPhase,&basePhase,error))return false;
+    Fill({cage->second.fact.targets.front()},{base->second.fact.targets.front()},cagePhase,basePhase,binding);
     binding->externalInputs=Inputs(mover,binding->cagePoints);return true;
 }
 }

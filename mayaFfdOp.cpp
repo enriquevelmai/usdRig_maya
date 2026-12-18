@@ -25,6 +25,17 @@ RIGEXEC_DEFINE_PORT_HANDLE(MayaFfdOut)
 bool Fail(std::string *error,const char *why) {if(error)*error=std::string("MayaFfd: ")+why;return false;}
 template<class V> bool Finite(const V &v) {return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);}
 struct State { std::vector<Vec3f> points; };
+// What the counts and host values show, before a frame runs; Run keeps the
+// checks for the counts a fed input only knows at the frame.
+bool Validate(const RigExecOpCheck &check,std::string *error) {
+    const auto count=[&](const RigExecPortHandle &port) {return check.elements?check.elements[port.Index()]:SIZE_MAX;};
+    const size_t cage=count(MayaFfdCage()),weights=count(MayaFfdWeights()),points=count(MayaFfdPoints());
+    if(cage!=SIZE_MAX && cage!=8)return Fail(error,"the cage needs eight points");
+    const auto *outside=static_cast<const int32_t *>(check.batch.inputs[check.k*check.batch.portCount+MayaFfdOutside().Index()]);
+    if(outside && (*outside<0 || *outside>1))return Fail(error,"unsupported outside-lattice mode");
+    if(weights!=SIZE_MAX && weights!=kRigExecPortUnfed && points!=SIZE_MAX && weights!=0 && weights!=points)return Fail(error,"one weight per point is needed");
+    return true;
+}
 RigExecRangePlan Plan(const RigExecOpBatch &,size_t) {return RigExecRangePlan::Whole;}
 bool Run(const RigExecOpBatch &batch,size_t k,const RigExecOpRange &range,std::string *error) {
     using opPorts::In;
@@ -64,14 +75,14 @@ constexpr uint32_t kIn=kRigExecPortInput;
 const RigExecPortDesc kPorts[]={
     {&MayaFfdPoints(),&rigExecStd::Vec3fArray(),kIn|kRigExecPortNeighbourhood,"points"},
     {&MayaFfdCage(),&rigExecStd::Vec3fArray(),kIn,"cage"},
-    {&MayaFfdOutside(),&rigExecStd::IntType(),kIn,"outside"},
+    {&MayaFfdOutside(),&rigExecStd::IntType(),kIn|kRigExecPortChecked,"outside"},
     {&MayaFfdWeights(),&rigExecStd::FloatArray(),kIn,"weights"},
     {&MayaFfdBase(),&rigExecStd::Mat4dType(),kIn,"base"},
     {&MayaFfdOut(),&rigExecStd::Vec3fArray(),kRigExecPortOutput|kRigExecPortPointwise,"out",RigExecOutputBound::Input,&MayaFfdPoints()},
 };
 const RigExecOpDesc kDesc=[] {
     RigExecOpDesc d;d.nameSpace="maya";d.name="MayaFfd";d.ports=kPorts;d.portCount=std::size(kPorts);
-    d.capabilities=kRigExecOpRanged;d.range.plan=&Plan;d.range.run=&Run;
+    d.validate=&Validate;d.capabilities=kRigExecOpRanged;d.range.plan=&Plan;d.range.run=&Run;
     d.state.size=sizeof(State);d.state.align=alignof(State);
     d.state.create=[](void *to) {std::uninitialized_value_construct_n(static_cast<State *>(to),1);};
     d.state.copy=[](void *to,const void *from) {std::uninitialized_copy_n(static_cast<const State *>(from),1,static_cast<State *>(to));};

@@ -1820,7 +1820,9 @@ public:
                     const auto prim=stage->DefinePrim(chain.GetScopePath().AppendChild(TfToken("ffd_"+std::to_string(index))),TfToken("RigExecMayaFfd"));
                     prim.ApplyAPI(TfToken("RigExecMoverAPI"));
                     prim.CreateRelationship(TfToken("rigExec:moves")).SetTargets({target.AppendProperty(TfToken("points"))});
-                    prim.CreateRelationship(TfToken("rigExec:cage")).SetTargets({geometry[cage]});prim.CreateRelationship(TfToken("rigExec:transform")).SetTargets({ffdBases.at(index)});
+                    for(const auto &[name,to]:{std::pair<const char *,SdfPath>{"rigExec:cage",geometry[cage]},{"rigExec:transform",ffdBases.at(index)}}) {
+                        auto rel=prim.CreateRelationship(TfToken(name));rel.SetTargets({to});rel.SetMetadata(TfToken("rigExecReadPhase"),TfToken("final"));
+                    }
                     prim.CreateAttribute(TfToken("inputs:outside"),SdfValueTypeNames->Int).Set(outside);
                     prim.GetAttribute(TfToken("inputs:defaultWeight")).Set(float(Scalar(node,"en","envelope",1)));
                     scalarDestinations.push_back({index,"en",prim.GetPath().AppendProperty(TfToken("inputs:defaultWeight"))});
