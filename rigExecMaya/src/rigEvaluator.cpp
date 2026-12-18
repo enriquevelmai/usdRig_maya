@@ -357,8 +357,9 @@ RigEvaluator::_GuideOpacities(const std::vector<double> &values, uint8_t *out)
             if (std::isnan(dial)) {
                 dial = guide.opacity;
             }
+            const double floor = std::min(1.0, std::max(0.0, guide.floor));
             opacities[c] = std::min(
-                1.0, std::max(guide.floor, guide.invert ? 1.0 - dial : dial));
+                1.0, std::max(floor, guide.invert ? 1.0 - dial : dial));
         }
     }
     std::memcpy(out, opacities.data(), opacities.size() * 8);
